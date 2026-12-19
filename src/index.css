@@ -1,0 +1,75 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: light;
+  --hd-canvas: #faf9fc;
+  --hd-surface: #ffffff;
+  --hd-surface-muted: #f3eff9;
+  --hd-border: #e7e2f2;
+  --hd-text: #141122;
+  --hd-text-muted: #5c5570;
+  --hd-accent: #7c3aed;
+  --hd-accent-hover: #6d28d9;
+}
+
+.dark {
+  color-scheme: dark;
+  --hd-canvas: #0d0b14;
+  --hd-surface: #161321;
+  --hd-surface-muted: #1f1a2f;
+  --hd-border: #2a2440;
+  --hd-text: #f4f2fa;
+  --hd-text-muted: #a69ec0;
+  --hd-accent: #8b5cf6;
+  --hd-accent-hover: #7c3aed;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+
+  :focus-visible {
+    outline: 2px solid #7c3aed;
+    outline-offset: 2px;
+  }
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Safe area padding for iOS standalone PWA */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

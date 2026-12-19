@@ -1,0 +1,10 @@
+# Hushdrop Security Architecture (Supabase)
+
+- **Sole backend**: Supabase (PostgreSQL, Auth, Storage, Realtime, Edge Functions). Zero Firebase dependencies or credentials.
+- **Username-only authentication**: Users sign up and log in with only a username and password. `supabase/functions/auth-username` (and mirrored `/api/auth/*` server routes) map usernames to internal Supabase Auth accounts inside the non-exposed `private.auth_mappings` schema using `SUPABASE_SERVICE_ROLE_KEY`. Internal auth emails and passwords are never exposed to browsers, and no plaintext passwords are stored.
+- **Honest account recovery**: Signup generates a one-time recovery code (`HD-XXXX-XXXX-XXXX`) shown once and stored strictly as a SHA-256 hash in `private.auth_mappings`. Password resets require a matching username + recovery code and automatically rotate the code.
+- **Anonymous message submission**: Public visitors have **no** direct `SELECT` or `INSERT` RLS permission on `public.messages`. All submissions pass through `supabase/functions/send-anonymous-message` (or `/api/send-message`), which applies honeypot checks, content moderation, recipient blocked-keyword filtering, and atomic hashed rate limiting (`public.consume_rate_limit`). No sender identity is stored or exposed to recipients.
+- **Row Level Security (RLS)**: Enabled on every table in `public`. Users can only read/update/delete their own messages, notifications, and blocked rules. Regular users cannot modify `profiles.role` or `profiles.is_suspended` (enforced by database trigger `trg_protect_profile_admin_fields`).
+- **Admin RBAC**: `public.is_admin()` and `supabase/functions/admin-actions` verify `profiles.role = 'admin' AND NOT is_suspended` directly against PostgreSQL. Client-supplied roles are never trusted.
+- **Storage isolation**: `avatars` and `response-cards` buckets allow public reads and restrict uploads/updates/deletes to the authenticated owner's folder (`{uid}/*`) with MIME and size limits.
+- **Key isolation**: Only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are exposed to the browser. `SUPABASE_SERVICE_ROLE_KEY` stays strictly server-side.
