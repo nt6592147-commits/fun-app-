@@ -1,6 +1,6 @@
 {
   "name": "Hushdrop",
-  "description": "A mobile-first anonymous messaging platform to receive honest questions, compliments, and confessions via your personal link, respond with shareable cards, and keep your inbox safe.",
+  "description": "Connect, play social games, create friend Circles, and send anonymous messages on HushDrop.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

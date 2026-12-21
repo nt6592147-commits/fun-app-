@@ -10,26 +10,42 @@ export const RESERVED_USERNAMES = new Set([
   'api',
   'app',
   'auth',
+  'circle',
+  'circles',
   'dashboard',
+  'daily_drop',
+  'dailydrop',
+  'discover',
   'explore',
   'faq',
+  'games',
   'help',
   'home',
+  'hot_seat',
+  'hotseat',
   'inbox',
+  'join',
   'login',
   'messages',
   'moderation',
   'notifications',
   'onboarding',
+  'play',
+  'poll',
   'privacy',
   'profile',
+  'quiz',
+  'rate',
   'register',
   'responses',
   'safety',
+  'sentence',
+  'sentences',
   'settings',
   'signup',
   'support',
   'terms',
+  'truth_or_dare',
   'username',
 ]);
 
@@ -197,7 +213,15 @@ export function moderateMessageInput(raw: string, blockedTags: string[] = []): M
 }
 
 export function validateUsername(raw: string): { valid: boolean; normalized: string; error?: string } {
-  const normalized = raw.trim().toLowerCase().replace(/^@+/, '');
+  const trimmed = raw.trim();
+  if (trimmed && !trimmed.startsWith('@') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    return {
+      valid: false,
+      normalized: trimmed.toLowerCase().slice(0, USERNAME_MAX_LENGTH),
+      error: 'Use a username, not an email address.',
+    };
+  }
+  const normalized = trimmed.toLowerCase().replace(/^@+/, '');
   if (normalized.length < USERNAME_MIN_LENGTH) {
     return {
       valid: false,
@@ -216,7 +240,7 @@ export function validateUsername(raw: string): { valid: boolean; normalized: str
     return {
       valid: false,
       normalized,
-      error: 'Use only lowercase letters, numbers, and underscores.',
+      error: 'Use only letters, numbers, and underscores.',
     };
   }
   if (RESERVED_USERNAMES.has(normalized)) {

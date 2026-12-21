@@ -7,28 +7,28 @@ import { SAFETY_IMAGE } from '../data/seed';
 const PILLARS = [
   {
     index: '01.',
-    title: 'Recipient anonymity protection',
-    body: 'Anonymous messages never display sender names, email addresses, IP addresses, or browser details inside your inbox, notifications, or exported reply cards.',
+    title: 'Your privacy stays protected',
+    body: 'Anonymous messages never show who sent them. Your inbox, alerts, and shared reply cards never display a sender’s name, email, or phone details.',
   },
   {
     index: '02.',
-    title: 'Automated spam and abuse screening',
-    body: 'Submissions pass through server-side input sanitization, length caps, URL flood detection, repeated-character spam checks, and profanity screening before reaching your inbox.',
+    title: 'Automatic spam filtering',
+    body: 'Every message is automatically checked for spam links, repeated junk text, and harmful words before it ever reaches your inbox.',
   },
   {
     index: '03.',
-    title: 'Rate limiting and bot prevention',
-    body: 'Per-link rolling rate limits and invisible honeypot traps slow down automated floods without forcing honest visitors to create accounts.',
+    title: 'Built-in bot protection',
+    body: 'Quiet safety limits stop automated spam accounts from flooding your link, while real friends can still message you without signing up.',
   },
   {
     index: '04.',
-    title: 'Personal controls & keyword blocking',
-    body: 'Pause your public link anytime, delete messages permanently, add custom blocked words in Settings, and report harassment or threats directly to moderators.',
+    title: 'You stay in control',
+    body: 'Pause your link anytime, delete messages for good, block words you do not want to see in Settings, and report anything upsetting to our safety team.',
   },
   {
     index: '05.',
-    title: 'Honest limits on untraceability',
-    body: 'Hushdrop never promises guaranteed untraceability. Short-lived hashed operational records are kept inaccessible to users and retained strictly on limited schedules to deter spam, serious threats, and unlawful misuse.',
+    title: 'Honest about online safety',
+    body: 'No website can promise total invisibility. We keep minimal short-term safety records that other users cannot see, only to stop spam, threats, and serious misuse.',
   },
 ];
 
@@ -42,6 +42,8 @@ export function SafetyPage() {
           <img
             src={SAFETY_IMAGE}
             alt="Frosted architectural glass symbolizing privacy and moderation"
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover"
           />
@@ -76,7 +78,7 @@ export function SafetyPage() {
         <div>
           <h2 className="font-display text-xl font-semibold">Need to report something?</h2>
           <p className="mt-1 text-sm text-[#5C5570] dark:text-[#A69EC0]">
-            Use the flag icon on any message inside your inbox to send it directly to our moderation queue.
+            Tap the flag button on any message to send it straight to our safety team.
           </p>
         </div>
         <Link

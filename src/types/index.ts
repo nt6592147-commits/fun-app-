@@ -4,7 +4,7 @@ export type MessageCategory = 'question' | 'compliment' | 'confession' | 'genera
 
 export type MessageStatus = 'active' | 'flagged' | 'removed';
 
-export type NotificationType = 'new_message' | 'reaction' | 'account' | 'moderation';
+export type NotificationType = 'new_message' | 'reaction' | 'response' | 'account' | 'moderation';
 
 export type ReportReason =
   | 'harassment'
@@ -142,3 +142,21 @@ export interface MessageStats {
   responded: number;
   last7Days: { label: string; count: number }[];
 }
+
+export interface PushSubscriptionRecord {
+  id: string;
+  userId: string;
+  endpoint: string;
+  deviceLabel: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface NotificationPreferences {
+  pushEnabled: boolean;
+  notifyNewMessage: boolean;
+  notifyReaction: boolean;
+  notifyResponse: boolean;
+  notifyAccount: boolean;
+}
+

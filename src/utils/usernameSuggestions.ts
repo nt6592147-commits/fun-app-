@@ -25,6 +25,15 @@ export function normalizeHandle(raw: string): string {
     .slice(0, USERNAME_MAX_LENGTH);
 }
 
+/**
+ * Returns true when an input looks like an email address rather than a @username.
+ */
+export function looksLikeEmail(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith('@')) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+}
+
 export interface UsernameSuggestion {
   display: string;
   handle: string;

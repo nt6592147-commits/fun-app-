@@ -9,10 +9,13 @@ import {
   setRememberedUsername,
 } from '../services/authService';
 import { toFriendlyAuthError } from '../lib/errors';
+import { useAuth } from '../contexts/AuthContext';
+import { looksLikeEmail } from '../utils/usernameSuggestions';
 
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { applyAuthenticatedUser } = useAuth();
   const from = (location.state as { from?: string } | null)?.from || '/dashboard';
 
   const savedUser = getRememberedUsername();
@@ -31,17 +34,30 @@ export function LoginPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const emailEntered = looksLikeEmail(username);
+
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     if (!username.trim()) {
       setError('Enter your username.');
       return;
     }
+    if (emailEntered) {
+      setError('Use your username, not your email address.');
+      return;
+    }
+    if (!password) {
+      setError('Enter your password.');
+      return;
+    }
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      const { username: normalized } = await loginWithUsername(username, password);
+      const { username: normalized, user: authedUser } = await loginWithUsername(username, password);
+      if (authedUser) {
+        await applyAuthenticatedUser(authedUser);
+      }
       setRememberedUsername(rememberMe ? normalized : '');
       navigate(from, { replace: true });
     } catch (err) {
@@ -55,6 +71,10 @@ export function LoginPage() {
     e.preventDefault();
     if (!username.trim() || !recoveryCode.trim()) {
       setError('Enter your username and saved recovery code.');
+      return;
+    }
+    if (looksLikeEmail(username)) {
+      setError('Use your username, not your email address.');
       return;
     }
     if (newPassword.length < 6) {
@@ -103,7 +123,7 @@ export function LoginPage() {
             <p className="mt-2 text-base text-neutral-600 dark:text-neutral-300">
               {forgotMode
                 ? 'Reset your password using your saved one-time recovery code.'
-                : 'Log in to read your anonymous messages.'}
+                : 'Log in to connect, play games, and join Circles.'}
             </p>
           </div>
 
@@ -240,6 +260,11 @@ export function LoginPage() {
                   placeholder="Enter username"
                   className="w-full h-14 rounded-2xl border border-neutral-300 dark:border-neutral-700 bg-[#FAFAFC] dark:bg-[#0F0E15] px-4 text-base focus:border-violet-600 focus:outline-none"
                 />
+                {emailEntered && (
+                  <p role="status" className="mt-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+                    Use your username, not your email address.
+                  </p>
+                )}
               </div>
 
               <div>

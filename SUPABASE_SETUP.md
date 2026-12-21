@@ -34,6 +34,7 @@ Option A — **Supabase SQL Editor**:
 4. If your database was created from an earlier copy of `0001_initial_schema.sql`, also paste and run `supabase/migrations/0003_lock_down_profiles_rls.sql` to remove the old `profiles_select_public_active` policy safely without dropping data.
 5. Paste and run `supabase/migrations/0004_admin_audit_logs.sql` to enable append-only audit logging for sensitive administrative actions.
 6. Paste and run `supabase/migrations/0005_grant_table_privileges.sql` to ensure explicit least-privilege table grants for `service_role`, `authenticated`, and public read views (`42501` fix on newer Supabase projects).
+7. Paste and run `supabase/migrations/0006_push_notifications.sql` to enable Web Push device subscriptions (`public.push_subscriptions`) and per-event preferences (`public.notification_preferences`).
 
 Option B — **Supabase CLI**:
 ```bash
@@ -42,7 +43,7 @@ supabase db push
 ```
 
 This creates:
-- Tables: `public.profiles`, `public.messages`, `public.shared_responses`, `public.notifications`, `public.reports`, `public.blocked_users`, `public.reactions`
+- Tables: `public.profiles`, `public.messages`, `public.shared_responses`, `public.notifications`, `public.reports`, `public.blocked_users`, `public.reactions`, `public.push_subscriptions`, `public.notification_preferences`
 - Private isolated schema: `private.auth_mappings` (stores username ↔ internal auth mapping, recovery code hash, and optional backup email — never exposed via PostgREST; accessed only through `service_role`-restricted RPC functions), `private.rate_limits`
 - Safe view: `public.public_profiles`
 - Row Level Security policies on every table
@@ -52,15 +53,34 @@ This creates:
 
 ## 4. Deploy Supabase Edge Functions
 
-Deploy all three Edge Functions with the Supabase CLI:
+Deploy all four Edge Functions with the Supabase CLI:
 
 ```bash
 supabase functions deploy auth-username --no-verify-jwt
 supabase functions deploy send-anonymous-message --no-verify-jwt
 supabase functions deploy admin-actions
+supabase functions deploy send-push --no-verify-jwt
 ```
 
-Set Edge Function secrets (Supabase automatically provides `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` inside hosted Edge Functions):
+### Generate & Configure VAPID Keys for Web Push
+
+1. Generate a VAPID keypair locally:
+   ```bash
+   npx web-push generate-vapid-keys
+   ```
+2. Add the **public** key to your frontend (Vercel / `.env`):
+   - `VITE_VAPID_PUBLIC_KEY=<your-public-key>`
+3. Add the **server** secrets to Supabase Edge Functions (never put `VAPID_PRIVATE_KEY` in Vercel or browser code):
+   ```bash
+   supabase secrets set \
+     VAPID_PUBLIC_KEY=<your-public-key> \
+     VAPID_PRIVATE_KEY=<your-private-key> \
+     VAPID_SUBJECT=mailto:support@yourdomain.com \
+     PUSH_DISPATCH_SECRET=$(openssl rand -hex 32)
+   ```
+   *(If running Express `server.ts`, also set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` in server environment variables.)*
+
+Verify configured secrets:
 
 ```bash
 supabase secrets list

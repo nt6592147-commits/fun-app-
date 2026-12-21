@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Download, ExternalLink, Flag, Trash2 } from 'lucide-react';
+import { ArrowLeft, Download, ExternalLink, Flag, Loader2, Sparkles, Trash2 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { ResponseCardPreview } from '../components/ResponseCardPreview';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ReportModal } from '../components/ReportModal';
+import { GuessWhoPanel } from '../components/GuessWhoPanel';
 import { useAuth } from '../contexts/AuthContext';
+import { supabase } from '../lib/supabase';
 import {
   deleteMessage,
   getMessageById,
@@ -35,6 +37,9 @@ export function MessageDetailPage() {
   const [error, setError] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -138,6 +143,34 @@ export function MessageDetailPage() {
     setNotice('Report sent.');
   };
 
+  const handleSuggestReplies = async () => {
+    if (!message || aiLoading) return;
+    setAiLoading(true);
+    setAiError('');
+    try {
+      const sessionRes = supabase ? await supabase.auth.getSession() : null;
+      const token = sessionRes?.data.session?.access_token;
+      const res = await fetch('/api/ai/reply-suggestions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ messageContent: message.content }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { suggestions?: string[]; error?: string };
+      if (!res.ok || !Array.isArray(data.suggestions)) {
+        setAiError(data.error || 'Could not generate suggestions right now.');
+        return;
+      }
+      setAiSuggestions(data.suggestions.slice(0, 4));
+    } catch {
+      setAiError('Could not load reply ideas right now. Please try again.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
   if (loading) {
     return (
       <AppShell title="Reply">
@@ -208,22 +241,63 @@ export function MessageDetailPage() {
             </div>
           </div>
 
+          <GuessWhoPanel messageId={message.id} />
+
           <form
             onSubmit={(e) => void handleSaveReply(e)}
-            className="rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] p-6 space-y-4"
+            className="rounded-3xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C] p-6 space-y-4"
           >
-            <label className="block">
-              <span className="text-base font-bold">Write your reply</span>
-              <textarea
-                value={responseText}
-                onChange={(e) => setResponseText(e.target.value)}
-                rows={4}
-                maxLength={500}
-                required
-                placeholder="Write your reply here..."
-                className="mt-2 w-full rounded-2xl border border-[#E7E2F2] dark:border-[#2A2440] bg-[#FAF9FC] dark:bg-[#0F0C18] px-4 py-3 text-base focus:border-violet-600 focus:outline-none resize-none"
-              />
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="reply-textarea" className="text-base font-bold">
+                Write your reply
+              </label>
+              <button
+                type="button"
+                disabled={aiLoading}
+                onClick={() => void handleSuggestReplies()}
+                className="h-9 px-3.5 rounded-xl border border-violet-500/35 bg-violet-500/10 hover:bg-violet-500/20 text-violet-700 dark:text-pink-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+              >
+                {aiLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>{aiLoading ? 'Thinking...' : 'Reply ideas'}</span>
+              </button>
+            </div>
+
+            {aiError && (
+              <p className="text-xs font-medium text-rose-500">{aiError}</p>
+            )}
+
+            {aiSuggestions.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs text-[#5D5375] dark:text-[#A89DC4]">Tap a suggestion to use it:</p>
+                <div className="flex flex-col gap-1.5">
+                  {aiSuggestions.map((idea) => (
+                    <button
+                      key={idea}
+                      type="button"
+                      onClick={() => setResponseText(idea)}
+                      className="text-left text-sm px-3.5 py-2.5 rounded-xl bg-[#F4F0FC] dark:bg-[#191426] border border-[#E5DCF7] dark:border-[#28203C] hover:border-violet-500/60 dark:hover:border-pink-500/50 transition-colors"
+                    >
+                      {idea}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <textarea
+              id="reply-textarea"
+              value={responseText}
+              onChange={(e) => setResponseText(e.target.value)}
+              rows={4}
+              maxLength={500}
+              required
+              placeholder="Write your reply here..."
+              className="w-full rounded-2xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-4 py-3 text-base focus:border-violet-500 focus:outline-none resize-none"
+            />
 
             <div>
               <span className="text-sm font-semibold text-[#5C5570] dark:text-[#A69EC0]">

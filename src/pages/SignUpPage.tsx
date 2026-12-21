@@ -2,15 +2,23 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Check, Copy, Eye, EyeOff, Loader2, X } from 'lucide-react';
 import { PublicHeader } from '../components/PublicHeader';
+import { UsernameSuggestionChips } from '../components/UsernameSuggestionChips';
 import { useAuth } from '../contexts/AuthContext';
 import { setRememberedUsername, signUpWithUsername } from '../services/authService';
-import { checkUsernameWithSuggestions } from '../services/usernameService';
+import {
+  buildLocalSuggestionStatuses,
+  checkUsernameWithSuggestions,
+  getCachedHandleAvailability,
+  invalidateUsernameCache,
+  type UsernameSuggestionStatus,
+} from '../services/usernameService';
 import { toFriendlyAuthError } from '../lib/errors';
-import type { UsernameSuggestion } from '../utils/usernameSuggestions';
+import { validateUsername } from '../utils/moderation';
+import { looksLikeEmail } from '../utils/usernameSuggestions';
 
 export function SignUpPage() {
   const navigate = useNavigate();
-  const { refreshProfile } = useAuth();
+  const { applyAuthenticatedUser } = useAuth();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -18,8 +26,9 @@ export function SignUpPage() {
 
   const [checking, setChecking] = useState(false);
   const [available, setAvailable] = useState<boolean | null>(null);
+  const [checkStatus, setCheckStatus] = useState<'available' | 'taken' | 'invalid' | 'rate_limited' | 'error' | null>(null);
   const [availabilityMessage, setAvailabilityMessage] = useState('');
-  const [suggestions, setSuggestions] = useState<UsernameSuggestion[]>([]);
+  const [suggestionStatuses, setSuggestionStatuses] = useState<UsernameSuggestionStatus[]>([]);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -28,6 +37,7 @@ export function SignUpPage() {
   const [createdInfo, setCreatedInfo] = useState<{
     username: string;
     recoveryCode: string;
+    hasSession: boolean;
   } | null>(null);
   const [codeCopied, setCodeCopied] = useState(false);
 
@@ -35,41 +45,93 @@ export function SignUpPage() {
     const trimmed = username.trim();
     if (!trimmed) {
       setAvailable(null);
+      setCheckStatus(null);
       setAvailabilityMessage('');
-      setSuggestions([]);
+      setSuggestionStatuses([]);
       setChecking(false);
       return;
     }
 
+    if (looksLikeEmail(trimmed)) {
+      setAvailable(false);
+      setCheckStatus('invalid');
+      setAvailabilityMessage('Use a username, not an email address.');
+      setSuggestionStatuses([]);
+      setChecking(false);
+      return;
+    }
+
+    // 1. Show creative local suggestions immediately on every keystroke (0ms)
+    const instantSuggestions = buildLocalSuggestionStatuses(trimmed);
+    setSuggestionStatuses(instantSuggestions);
+
+    // 2. Check client-side cache & local validation before hitting the network
+    const validation = validateUsername(trimmed);
+    if (validation.valid) {
+      const cached = getCachedHandleAvailability(validation.normalized);
+      const allResolved = instantSuggestions.every((s) => s.status !== 'checking');
+      if (cached !== null && (cached === true || allResolved)) {
+        setAvailable(cached);
+        setCheckStatus(cached ? 'available' : 'taken');
+        setAvailabilityMessage(
+          cached
+            ? `"${trimmed}" is available!`
+            : `"${trimmed}" is already taken. Pick one below:`
+        );
+        setChecking(false);
+        return;
+      }
+    } else if (trimmed.length < 3 && instantSuggestions.length > 0) {
+      setAvailable(null);
+      setCheckStatus(null);
+      setAvailabilityMessage('');
+      setChecking(false);
+      return;
+    }
+
+    let cancelled = false;
     setChecking(true);
-    const timer = setTimeout(async () => {
+    const timer = window.setTimeout(async () => {
       const res = await checkUsernameWithSuggestions(trimmed);
-      setAvailable(res.available);
-      setSuggestions(res.suggestions);
+      if (cancelled) return;
+      setAvailable(res.checkStatus === 'error' ? null : res.available);
+      setCheckStatus(res.checkStatus || (res.available ? 'available' : 'taken'));
+      setSuggestionStatuses(res.suggestionStatuses);
       if (res.available) {
         setAvailabilityMessage(`"${trimmed}" is available!`);
       } else {
         setAvailabilityMessage(res.error || `"${trimmed}" is already taken.`);
       }
       setChecking(false);
-    }, 350);
+    }, 260);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [username]);
 
-  const handleSelectSuggestion = (item: UsernameSuggestion) => {
+  const handleSelectSuggestion = (item: UsernameSuggestionStatus) => {
+    if (item.status === 'taken') return;
     setUsername(item.display);
     setError('');
+    if (item.status === 'available') {
+      setAvailable(true);
+      setCheckStatus('available');
+      setAvailabilityMessage(`"${item.display}" is available!`);
+      setChecking(false);
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const clean = username.trim();
-    if (clean.length < 3) {
-      setError('Username must be at least 3 characters.');
+    const validation = validateUsername(clean);
+    if (!validation.valid) {
+      setError(validation.error || 'Choose a valid username.');
       return;
     }
-    if (available === false) {
+    if (available === false && checkStatus === 'taken') {
       setError('That username is taken. Tap one of the suggestions below.');
       return;
     }
@@ -81,10 +143,13 @@ export function SignUpPage() {
     setBusy(true);
     setError('');
     try {
-      const { username: handle, recoveryCode } = await signUpWithUsername(clean, password);
-      await refreshProfile();
+      const { username: handle, recoveryCode, user: authedUser, hasSession } = await signUpWithUsername(clean, password);
+      invalidateUsernameCache(handle);
+      if (authedUser) {
+        await applyAuthenticatedUser(authedUser);
+      }
       setRememberedUsername(handle);
-      setCreatedInfo({ username: handle, recoveryCode });
+      setCreatedInfo({ username: handle, recoveryCode, hasSession });
     } catch (err) {
       setError(toFriendlyAuthError(err));
     } finally {
@@ -136,11 +201,16 @@ export function SignUpPage() {
 
             <button
               type="button"
-              onClick={() => navigate('/dashboard')}
+              onClick={() => navigate(createdInfo.hasSession ? '/dashboard' : '/login')}
               className="mt-6 w-full h-14 rounded-full bg-violet-600 hover:bg-violet-700 text-white text-base font-semibold transition-colors"
             >
-              Go to my anonymous link
+              {createdInfo.hasSession ? 'Continue to HushDrop' : 'Log in to continue'}
             </button>
+            {!createdInfo.hasSession && (
+              <p className="mt-3 text-xs text-neutral-500 dark:text-neutral-400">
+                Your account is saved. Log in with @{createdInfo.username} and your password to start.
+              </p>
+            )}
           </div>
         </main>
       </div>
@@ -154,10 +224,10 @@ export function SignUpPage() {
         <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#15141C] border border-neutral-200 dark:border-neutral-800 p-7 sm:p-8">
           <div className="text-center">
             <h1 className="font-display text-3xl font-bold tracking-tight">
-              WELCOME!
+              Create your account
             </h1>
             <p className="mt-2 text-base text-neutral-600 dark:text-neutral-300">
-              Create your anonymous messaging account.
+              Connect, play games, and join Circles.
             </p>
           </div>
 
@@ -181,7 +251,7 @@ export function SignUpPage() {
                   autoComplete="username"
                   required
                   minLength={3}
-                  maxLength={24}
+                  maxLength={64}
                   value={username}
                   onChange={(e) => {
                     setUsername(e.target.value);
@@ -212,27 +282,18 @@ export function SignUpPage() {
                 </p>
               )}
 
-              {/* Smart Username Suggestions (shown when taken, invalid, or still typing) */}
-              {suggestions.length > 0 && available !== true && (
-                <div className="mt-3">
-                  <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-2">
-                    {available === false
-                      ? 'Available suggestions (tap one to use):'
-                      : 'Suggested usernames (tap to use):'}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {suggestions.map((item) => (
-                      <button
-                        key={item.handle}
-                        type="button"
-                        onClick={() => handleSelectSuggestion(item)}
-                        className="h-10 px-3.5 rounded-full border border-neutral-200 dark:border-neutral-700 bg-[#F4F3F8] dark:bg-[#1E1D29] hover:border-violet-600 hover:text-violet-700 dark:hover:text-violet-300 text-sm font-medium transition-colors"
-                      >
-                        {item.display}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+              {/* Instant creative username suggestions with clear available/unavailable states */}
+              {suggestionStatuses.length > 0 && available !== true && (
+                <UsernameSuggestionChips
+                  items={suggestionStatuses}
+                  heading={
+                    available === false
+                      ? 'Pick an available username:'
+                      : 'Suggested usernames (tap to use):'
+                  }
+                  onSelect={handleSelectSuggestion}
+                  maxItems={8}
+                />
               )}
             </div>
 
@@ -277,7 +338,7 @@ export function SignUpPage() {
 
             <button
               type="submit"
-              disabled={busy || checking || available === false}
+              disabled={busy || (available === false && checkStatus === 'taken')}
               className="w-full h-14 rounded-full bg-violet-600 hover:bg-violet-700 text-white text-base font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {busy ? 'Creating account...' : 'Create Account'}

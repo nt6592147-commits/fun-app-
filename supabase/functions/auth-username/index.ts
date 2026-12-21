@@ -8,6 +8,7 @@ import {
   timingSafeEqualStr,
 } from '../_shared/cors.ts';
 import { generateSuggestions, validateUsername } from '../_shared/moderation.ts';
+import { dispatchPushNotification } from '../_shared/push.ts';
 
 const INTERNAL_DOMAIN = 'accounts.hushdrop.internal';
 const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -394,6 +395,11 @@ Deno.serve(async (req: Request) => {
       if (rotErr) {
         return jsonResponse({ error: 'Could not create recovery code.' }, 500);
       }
+      try {
+        await dispatchPushNotification(adminClient, { userId, event: 'account' });
+      } catch {
+        // Non-blocking
+      }
       return jsonResponse({ ok: true, recoveryCode });
     }
 
@@ -408,6 +414,11 @@ Deno.serve(async (req: Request) => {
       });
       if (emailErr) {
         return jsonResponse({ error: 'Could not save backup email.' }, 500);
+      }
+      try {
+        await dispatchPushNotification(adminClient, { userId, event: 'account' });
+      } catch {
+        // Non-blocking
       }
       return jsonResponse({ ok: true, backupEmail: email });
     }

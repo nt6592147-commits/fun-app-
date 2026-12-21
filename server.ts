@@ -5,13 +5,21 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createServer as createViteServer } from 'vite';
+import * as webpush from 'web-push';
 import { moderateMessageInput, MESSAGE_MAX_LENGTH, validateUsername } from './src/utils/moderation.ts';
+import {
+  buildPushPayload,
+  validatePushSubscriptionInput,
+  type PushEventKind,
+} from './src/utils/pushHelpers.ts';
 import {
   generateRecoveryCode,
   generateUsernameSuggestions,
   normalizeHandle,
   normalizeRecoveryCode,
 } from './src/utils/usernameSuggestions.ts';
+import { registerSocialRoutes } from './server/socialRoutes.ts';
+import { registerCirclesRoutes } from './server/circlesRoutes.ts';
 
 dotenv.config();
 
@@ -56,6 +64,22 @@ const SUPABASE_ANON_KEY = cleanEnv(process.env.SUPABASE_ANON_KEY || process.env.
 const SUPABASE_SERVICE_ROLE_KEY = cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
 const INTERNAL_AUTH_DOMAIN = 'accounts.hushdrop.internal';
 const SALT = process.env.MODERATION_SALT || crypto.randomBytes(16).toString('hex');
+const VAPID_PUBLIC_KEY = cleanEnv(process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY || '');
+const VAPID_PRIVATE_KEY = cleanEnv(process.env.VAPID_PRIVATE_KEY || '');
+const VAPID_SUBJECT = cleanEnv(process.env.VAPID_SUBJECT || 'mailto:support@hushdrop.app');
+const hasVapidKeys = Boolean(
+  VAPID_PUBLIC_KEY &&
+    VAPID_PRIVATE_KEY &&
+    !isPlaceholder(VAPID_PUBLIC_KEY) &&
+    !isPlaceholder(VAPID_PRIVATE_KEY)
+);
+if (hasVapidKeys) {
+  try {
+    webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+  } catch {
+    // Invalid VAPID key format — push delivery remains disabled cleanly
+  }
+}
 
 const hasValidUrl = (() => {
   if (!SUPABASE_URL || isPlaceholder(SUPABASE_URL)) return false;
@@ -89,16 +113,16 @@ function formatSupabaseError(err: unknown, fallback: string): string {
       ? String((err as { message: string }).message)
       : '';
   if (/<!doctype html|<html/i.test(msg)) {
-    return 'Supabase returned an HTML page instead of API data. Check that SUPABASE_URL / VITE_SUPABASE_URL is your Project API URL (https://<project-ref>.supabase.co).';
+    return 'We could not reach your account data right now. Please try again in a moment.';
   }
   if (/unexpected end of json input|json parse error|unexpected token/i.test(msg)) {
-    return 'Supabase returned an empty or invalid response. Check your Project API URL and confirm your project is active.';
+    return 'We received an incomplete reply. Please try again in a moment.';
   }
   if (isMissingRpcError(err)) {
-    return 'Database setup is missing required server functions. Please apply the SQL migrations in Supabase.';
+    return 'This feature is still being set up. Please try again later.';
   }
   if (/invalid schema:\s*private/i.test(msg)) {
-    return 'Database setup needs the latest migration. Please apply supabase/migrations/0002_auth_mapping_rpcs.sql.';
+    return 'Sign-in is still being set up. Please try again later.';
   }
   if (
     err &&
@@ -106,10 +130,25 @@ function formatSupabaseError(err: unknown, fallback: string): string {
     'code' in err &&
     (err as { code?: unknown }).code === '42501'
   ) {
-    return 'Database setup is missing table permissions. Apply supabase/migrations/0005_grant_table_privileges.sql in your Supabase SQL Editor and try again.';
+    return 'Access to this feature is still being turned on. Please try again later.';
   }
   if (/could not find the table 'public\.profiles'|relation "public\.profiles" does not exist/i.test(msg)) {
-    return 'Your Supabase database tables have not been created yet. Run supabase/migrations/0001_initial_schema.sql in your Supabase SQL Editor.';
+    return 'Accounts are still being set up. Please check back soon.';
+  }
+  if (
+    /could not find the table 'public\.(push_subscriptions|notification_preferences)'|relation "public\.(push_subscriptions|notification_preferences)" does not exist/i.test(
+      msg
+    )
+  ) {
+    return 'Phone alerts are still being set up. Please check back soon.';
+  }
+  if (
+    err &&
+    typeof err === 'object' &&
+    'code' in err &&
+    (err as { code?: unknown }).code === '23503'
+  ) {
+    return 'Please sign out, log back in, and try again.';
   }
   return fallback;
 }
@@ -292,6 +331,118 @@ async function writeAdminAuditLog(
   }
 }
 
+async function dispatchServerPush(
+  userId: string,
+  event: PushEventKind,
+  targetId?: string
+): Promise<{ sent: number; removed: number; skipped?: string }> {
+  if (!supabaseAdmin || !hasVapidKeys) {
+    return { sent: 0, removed: 0, skipped: 'not_configured' };
+  }
+  if (!isUuid(userId)) {
+    return { sent: 0, removed: 0, skipped: 'invalid_user' };
+  }
+  const rl = await enforceRateLimit(hashBucket('push-deliver', userId), 20, 60);
+  if (!rl.ok) {
+    return { sent: 0, removed: 0, skipped: 'rate_limited' };
+  }
+
+  const { data: prefs } = await supabaseAdmin
+    .from('notification_preferences')
+    .select('*')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (prefs) {
+    if (prefs.push_enabled === false) {
+      return { sent: 0, removed: 0, skipped: 'disabled_by_user' };
+    }
+    if (event === 'new_message' && prefs.notify_new_message === false) {
+      return { sent: 0, removed: 0, skipped: 'disabled_by_user' };
+    }
+    if (event === 'reaction' && prefs.notify_reaction === false) {
+      return { sent: 0, removed: 0, skipped: 'disabled_by_user' };
+    }
+    if (event === 'response' && prefs.notify_response === false) {
+      return { sent: 0, removed: 0, skipped: 'disabled_by_user' };
+    }
+    if (event === 'account' && prefs.notify_account === false) {
+      return { sent: 0, removed: 0, skipped: 'disabled_by_user' };
+    }
+    if (
+      (event === 'quiz_attempt' || event === 'hot_seat_answer' || event === 'challenge_response') &&
+      prefs.notify_game_activity === false
+    ) {
+      return { sent: 0, removed: 0, skipped: 'disabled_by_user' };
+    }
+    if (event === 'daily_drop' && prefs.notify_daily_drop === false) {
+      return { sent: 0, removed: 0, skipped: 'disabled_by_user' };
+    }
+    if (event === 'achievement' && prefs.notify_achievement === false) {
+      return { sent: 0, removed: 0, skipped: 'disabled_by_user' };
+    }
+  }
+
+  const { data: subs, error: subsErr } = await supabaseAdmin
+    .from('push_subscriptions')
+    .select('id, endpoint, p256dh, auth')
+    .eq('user_id', userId)
+    .limit(20);
+  if (subsErr || !subs || subs.length === 0) {
+    return { sent: 0, removed: 0, skipped: 'no_subscriptions' };
+  }
+
+  const payload = JSON.stringify(buildPushPayload(event, targetId));
+  let sent = 0;
+  const expiredIds: string[] = [];
+
+  await Promise.all(
+    subs.map(async (row) => {
+      try {
+        await webpush.sendNotification(
+          {
+            endpoint: String(row.endpoint),
+            keys: { p256dh: String(row.p256dh), auth: String(row.auth) },
+          },
+          payload,
+          { TTL: 86_400, urgency: event === 'new_message' ? 'high' : 'normal' }
+        );
+        sent += 1;
+      } catch (err) {
+        const statusCode =
+          err && typeof err === 'object' && 'statusCode' in err
+            ? Number((err as { statusCode?: unknown }).statusCode)
+            : 0;
+        if (statusCode === 404 || statusCode === 410) {
+          expiredIds.push(String(row.id));
+        }
+      }
+    })
+  );
+
+  if (expiredIds.length > 0) {
+    await supabaseAdmin.from('push_subscriptions').delete().in('id', expiredIds);
+  }
+  return { sent, removed: expiredIds.length };
+}
+
+async function verifyAuthenticatedCaller(
+  req: Request
+): Promise<{ ok: true; userId: string } | { ok: false; status: number; error: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, status: 503, error: 'Supabase is not configured on the server yet.' };
+  }
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  if (!token) {
+    return { ok: false, status: 401, error: 'Authentication required.' };
+  }
+  const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
+  if (userErr || !userData.user) {
+    return { ok: false, status: 401, error: 'Invalid or expired session.' };
+  }
+  return { ok: true, userId: userData.user.id };
+}
+
 async function bootstrap() {
   const app = express();
   app.set('trust proxy', 1);
@@ -300,7 +451,7 @@ async function bootstrap() {
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    if (req.path.startsWith('/api/auth') || req.path.startsWith('/api/admin')) {
+    if (req.path.startsWith('/api/auth') || req.path.startsWith('/api/admin') || req.path.startsWith('/api/push')) {
       res.setHeader('Cache-Control', 'no-store');
     }
     next();
@@ -345,14 +496,28 @@ async function bootstrap() {
         new Set([check.normalized, ...candidates.map((c) => c.handle)].filter((h) => h.length >= 3))
       );
       if (lookup.length > 0) {
-        const { data } = await supabaseAdmin.from('public_profiles').select('username').in('username', lookup);
+        const { data, error: lookupErr } = await supabaseAdmin
+          .from('public_profiles')
+          .select('username')
+          .in('username', lookup);
+        if (lookupErr) {
+          console.error('[auth/check-username] lookup failed:', lookupErr.code || 'unknown', lookupErr.message || '');
+          res.status(503).json({
+            error: 'Could not check username right now. Please try again.',
+          });
+          return;
+        }
         for (const row of data || []) {
           taken.add(String(row.username).toLowerCase());
         }
       }
     }
 
-    const suggestions = candidates.filter((c) => !taken.has(c.handle));
+    const suggestionStatuses = candidates.map((c) => ({
+      ...c,
+      available: !taken.has(c.handle),
+    }));
+    const suggestions = suggestionStatuses.filter((c) => c.available);
     if (!check.valid) {
       res.json({
         valid: false,
@@ -360,6 +525,7 @@ async function bootstrap() {
         normalized: check.normalized,
         error: check.error || null,
         suggestions,
+        suggestionStatuses,
       });
       return;
     }
@@ -370,7 +536,8 @@ async function bootstrap() {
       available: !isTaken,
       normalized: check.normalized,
       error: isTaken ? `"${raw.trim()}" is already taken. Try one of these:` : null,
-      suggestions: isTaken ? suggestions : [],
+      suggestions,
+      suggestionStatuses,
     });
   };
   app.get('/api/auth/check-username', handleCheckUsername);
@@ -387,7 +554,7 @@ async function bootstrap() {
     }
     if (!supabaseAdmin || !supabasePublic) {
       res.status(503).json({
-        error: 'Supabase is not configured yet. Add VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY to enable live accounts.',
+        error: 'Sign-ups are not ready yet. Please try again in a little while.',
       });
       return;
     }
@@ -476,17 +643,34 @@ async function bootstrap() {
       return;
     }
 
-    const { data: signInData } = await supabasePublic.auth.signInWithPassword({
+    let signInResult = await supabasePublic.auth.signInWithPassword({
       email: internalEmail,
       password,
     });
+    if (signInResult.error || !signInResult.data?.session) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      signInResult = await supabasePublic.auth.signInWithPassword({
+        email: internalEmail,
+        password,
+      });
+    }
+    if (signInResult.error || !signInResult.data?.session) {
+      console.error(
+        '[auth/signup] post-signup signInWithPassword failed:',
+        signInResult.error?.code || 'no_session',
+        signInResult.error?.message || ''
+      );
+    }
+
+    const activeSession = signInResult.data?.session || null;
     res.json({
       username: check.normalized,
       recoveryCode,
-      session: signInData?.session
+      sessionReady: Boolean(activeSession),
+      session: activeSession
         ? {
-            access_token: signInData.session.access_token,
-            refresh_token: signInData.session.refresh_token,
+            access_token: activeSession.access_token,
+            refresh_token: activeSession.refresh_token,
           }
         : null,
     });
@@ -501,7 +685,7 @@ async function bootstrap() {
     }
     if (!supabaseAdmin || !supabasePublic) {
       res.status(503).json({
-        error: 'Supabase is not configured yet. Add VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY to enable live login.',
+        error: 'Log-in is not ready yet. Please try again in a little while.',
       });
       return;
     }
@@ -526,6 +710,7 @@ async function bootstrap() {
       { p_username: normalized }
     );
     if (mapErr) {
+      console.error('[auth/login] mapping RPC failed:', mapErr.code || 'unknown', mapErr.message || '');
       res.status(isMissingRpcError(mapErr) ? 503 : 502).json({
         error: formatSupabaseError(mapErr, 'Authentication service is temporarily unavailable.'),
       });
@@ -662,6 +847,7 @@ async function bootstrap() {
         res.status(500).json({ error: formatSupabaseError(rotErr, 'Could not create recovery code.') });
         return;
       }
+      void dispatchServerPush(userId, 'account').catch(() => {});
       res.json({ ok: true, recoveryCode });
       return;
     }
@@ -680,6 +866,7 @@ async function bootstrap() {
         res.status(500).json({ error: formatSupabaseError(emailErr, 'Could not save backup email.') });
         return;
       }
+      void dispatchServerPush(userId, 'account').catch(() => {});
       res.json({ ok: true, backupEmail: email });
       return;
     }
@@ -840,6 +1027,7 @@ async function bootstrap() {
       res.status(500).json({ error: 'Could not deliver message right now.' });
       return;
     }
+    void dispatchServerPush(recipient.id, 'new_message').catch(() => {});
     res.status(201).json({ ok: true, id: inserted.id });
   });
 
@@ -928,6 +1116,7 @@ async function bootstrap() {
         userId,
         { is_suspended: body.isSuspended }
       );
+      void dispatchServerPush(userId, 'account').catch(() => {});
       res.json({ ok: true });
       return;
     }
@@ -1013,6 +1202,227 @@ async function bootstrap() {
     }
 
     res.status(400).json({ error: 'Unsupported admin action.' });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Web Push notifications API (mirrors Supabase send-push Edge Function)
+  // ---------------------------------------------------------------------------
+  app.post('/api/push', async (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown> | undefined;
+    const action = typeof body?.action === 'string' ? body.action : '';
+
+    if (action === 'config') {
+      res.json({ configured: hasVapidKeys, publicKey: hasVapidKeys ? VAPID_PUBLIC_KEY : '' });
+      return;
+    }
+
+    const auth = await verifyAuthenticatedCaller(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin) return;
+
+    const rate = await enforceRateLimit(hashBucket('push-api', auth.userId), 30, 60);
+    if (!rate.ok) {
+      sendRateLimitResponse(res, rate);
+      return;
+    }
+
+    if (action === 'subscribe') {
+      const subObj = body?.subscription && typeof body.subscription === 'object'
+        ? (body.subscription as Record<string, unknown>)
+        : {};
+      const valid = validatePushSubscriptionInput({
+        ...subObj,
+        deviceLabel: body?.deviceLabel,
+        userAgent: body?.userAgent,
+      });
+      if (!valid.ok) {
+        res.status(400).json({ error: valid.error });
+        return;
+      }
+      const { error: deleteErr } = await supabaseAdmin
+        .from('push_subscriptions')
+        .delete()
+        .eq('endpoint', valid.endpoint)
+        .neq('user_id', auth.userId);
+      if (deleteErr) {
+        console.error('[push/subscribe-cleanup]', deleteErr.code, deleteErr.message);
+        res.status(500).json({ error: formatSupabaseError(deleteErr, 'Could not save notification subscription.') });
+        return;
+      }
+
+      const { data, error } = await supabaseAdmin
+        .from('push_subscriptions')
+        .upsert(
+          {
+            user_id: auth.userId,
+            endpoint: valid.endpoint,
+            p256dh: valid.p256dh,
+            auth: valid.auth,
+            device_label: valid.deviceLabel,
+            user_agent: valid.userAgent,
+          },
+          { onConflict: 'endpoint' }
+        )
+        .select('id, user_id, endpoint, device_label, created_at, updated_at')
+        .single();
+      if (error || !data) {
+        if (error) console.error('[push/subscribe]', error.code, error.message);
+        res.status(500).json({ error: formatSupabaseError(error, 'Could not save notification subscription.') });
+        return;
+      }
+      res.json({ ok: true, subscription: data });
+      return;
+    }
+
+    if (action === 'unsubscribe') {
+      const subscriptionId = typeof body?.subscriptionId === 'string' ? body.subscriptionId.trim() : '';
+      const endpoint = typeof body?.endpoint === 'string' ? body.endpoint.trim() : '';
+      if (subscriptionId && isUuid(subscriptionId)) {
+        await supabaseAdmin
+          .from('push_subscriptions')
+          .delete()
+          .eq('id', subscriptionId)
+          .eq('user_id', auth.userId);
+        res.json({ ok: true });
+        return;
+      }
+      if (endpoint && endpoint.startsWith('https://') && endpoint.length <= 2048) {
+        await supabaseAdmin
+          .from('push_subscriptions')
+          .delete()
+          .eq('endpoint', endpoint)
+          .eq('user_id', auth.userId);
+        res.json({ ok: true });
+        return;
+      }
+      res.status(400).json({ error: 'Provide a valid subscription ID or endpoint.' });
+      return;
+    }
+
+    if (action === 'list-devices') {
+      const { data, error } = await supabaseAdmin
+        .from('push_subscriptions')
+        .select('id, user_id, endpoint, device_label, created_at, updated_at')
+        .eq('user_id', auth.userId)
+        .order('updated_at', { ascending: false })
+        .limit(20);
+      if (error) {
+        res.status(500).json({ error: formatSupabaseError(error, 'Could not load registered devices.') });
+        return;
+      }
+      res.json({ devices: data || [] });
+      return;
+    }
+
+    if (action === 'get-preferences') {
+      const { data } = await supabaseAdmin
+        .from('notification_preferences')
+        .select('push_enabled, notify_new_message, notify_reaction, notify_response, notify_account')
+        .eq('user_id', auth.userId)
+        .maybeSingle();
+      res.json({
+        preferences: data || {
+          push_enabled: true,
+          notify_new_message: true,
+          notify_reaction: true,
+          notify_response: true,
+          notify_account: true,
+        },
+      });
+      return;
+    }
+
+    if (action === 'update-preferences') {
+      const { data, error } = await supabaseAdmin
+        .from('notification_preferences')
+        .upsert(
+          {
+            user_id: auth.userId,
+            push_enabled: typeof body?.pushEnabled === 'boolean' ? body.pushEnabled : true,
+            notify_new_message: typeof body?.notifyNewMessage === 'boolean' ? body.notifyNewMessage : true,
+            notify_reaction: typeof body?.notifyReaction === 'boolean' ? body.notifyReaction : true,
+            notify_response: typeof body?.notifyResponse === 'boolean' ? body.notifyResponse : true,
+            notify_account: typeof body?.notifyAccount === 'boolean' ? body.notifyAccount : true,
+          },
+          { onConflict: 'user_id' }
+        )
+        .select('push_enabled, notify_new_message, notify_reaction, notify_response, notify_account')
+        .single();
+      if (error || !data) {
+        if (error) console.error('[push/update-preferences]', error.code, error.message);
+        res.status(500).json({ error: formatSupabaseError(error, 'Could not save notification preferences.') });
+        return;
+      }
+      res.json({ ok: true, preferences: data });
+      return;
+    }
+
+    if (action === 'notify') {
+      const event = typeof body?.event === 'string' ? (body.event as PushEventKind) : 'test';
+      const targetId = typeof body?.targetId === 'string' ? body.targetId.trim() : undefined;
+      if (!new Set<PushEventKind>(['reaction', 'response', 'account', 'test']).has(event)) {
+        res.status(400).json({ error: 'Unsupported notification event.' });
+        return;
+      }
+      if (targetId && (event === 'reaction' || event === 'response')) {
+        if (!isUuid(targetId)) {
+          res.status(400).json({ error: 'Invalid target message ID.' });
+          return;
+        }
+        const { data: msg } = await supabaseAdmin
+          .from('messages')
+          .select('id, recipient_id')
+          .eq('id', targetId)
+          .maybeSingle();
+        if (!msg || msg.recipient_id !== auth.userId) {
+          res.status(403).json({ error: 'Forbidden.' });
+          return;
+        }
+      }
+      if (event === 'test') {
+        const testRate = await enforceRateLimit(hashBucket('push-test', auth.userId), 5, 300);
+        if (!testRate.ok) {
+          sendRateLimitResponse(res, testRate);
+          return;
+        }
+      }
+      const result = await dispatchServerPush(auth.userId, event, targetId);
+      res.json({ ok: true, ...result });
+      return;
+    }
+
+    res.status(400).json({ error: 'Unsupported push action.' });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Social Entertainment, Games, Daily Drop, Discover, Streaks & Achievements
+  // ---------------------------------------------------------------------------
+  registerSocialRoutes(app, {
+    supabaseAdmin,
+    getClientIp,
+    hashBucket,
+    enforceRateLimit,
+    sendRateLimitResponse,
+    verifyAuthenticatedCaller,
+    verifyAdminCaller,
+    dispatchServerPush,
+  });
+
+  // ---------------------------------------------------------------------------
+  // HushDrop Circles (Multiplayer Rooms, Bottle Spin, AI Game Master)
+  // ---------------------------------------------------------------------------
+  registerCirclesRoutes(app, {
+    supabaseAdmin,
+    getClientIp,
+    hashBucket,
+    enforceRateLimit,
+    sendRateLimitResponse,
+    verifyAuthenticatedCaller,
+    verifyAdminCaller,
+    dispatchServerPush,
   });
 
   if (process.env.NODE_ENV === 'production') {

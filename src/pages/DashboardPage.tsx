@@ -1,13 +1,68 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Copy, ExternalLink, MessageCircle, MessageSquare, Share2, Trash2 } from 'lucide-react';
+import {
+  ArrowRight,
+  Bell,
+  Brain,
+  Check,
+  Copy,
+  Flame,
+  HelpCircle,
+  Inbox,
+  Orbit,
+  PenLine,
+  Share2,
+  Sparkles,
+  Trash2,
+  Users,
+  Zap,
+} from 'lucide-react';
 import { AppShell } from '../components/AppShell';
+import { Avatar } from '../components/Avatar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { PlatformIntroModal } from '../components/PlatformIntroModal';
 import { ShareSheet } from '../components/ShareSheet';
+import { NotificationPermissionPrompt } from '../components/NotificationPermissionPrompt';
 import { useAuth } from '../contexts/AuthContext';
 import { deleteMessage } from '../services/messageService';
-import { buildPersonalLink, buildWhatsAppShareUrl, formatRelativeTime } from '../utils/formatters';
+import { listCircles } from '../services/circlesService';
+import { buildPersonalLink, formatRelativeTime } from '../utils/formatters';
+import circlesHeroArt from '../assets/images/circles_hero_art_1797793763418.jpg';
 import type { AnonymousMessage } from '../types';
+import type { CircleRoom } from '../types/circles';
+
+const QUICK_PLAY = [
+  {
+    to: '/circles/new',
+    label: 'Truth or Dare',
+    detail: 'Spin the bottle, ask Truth or Dare, and complete the challenge.',
+    icon: Sparkles,
+  },
+  {
+    to: '/games/hot-seat',
+    label: 'Hot Seat',
+    detail: 'One player answers questions from the group.',
+    icon: Flame,
+  },
+  {
+    to: '/games/this-or-that',
+    label: 'This or That',
+    detail: 'Choose between two options and compare answers.',
+    icon: Zap,
+  },
+  {
+    to: '/games/quiz',
+    label: 'Who Knows Me Better?',
+    detail: 'Find out which friend knows you best.',
+    icon: Brain,
+  },
+  {
+    to: '/games/sentences',
+    label: 'Complete the Sentence',
+    detail: 'Finish a sentence with your own answer.',
+    icon: PenLine,
+  },
+];
 
 export function DashboardPage() {
   const { profile, messages, unreadMessagesCount } = useAuth();
@@ -15,13 +70,29 @@ export function DashboardPage() {
   const [shareOpen, setShareOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<AnonymousMessage | null>(null);
   const [busy, setBusy] = useState(false);
+  const [activeCircle, setActiveCircle] = useState<CircleRoom | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
 
   const username = profile?.username || '';
+  const displayName = profile?.displayName || username || 'Friend';
   const personalUrl = username ? buildPersonalLink(username) : '';
-  const recentMessages = messages.slice(0, 6);
-  const waShareUrl = personalUrl
-    ? buildWhatsAppShareUrl(`Send me an anonymous message on Hushdrop! ${personalUrl}`)
-    : '';
+  const recentMessages = messages.slice(0, 3);
+
+  useEffect(() => {
+    let mounted = true;
+    listCircles()
+      .then((res) => {
+        if (!mounted) return;
+        const live = res.myCircles.find((c) => c.status !== 'ended') || res.myCircles[0] || null;
+        setActiveCircle(live);
+      })
+      .catch(() => {
+        // Silent fallback — Home still works without active circle data
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const handleCopy = async () => {
     if (!personalUrl) return;
@@ -48,167 +119,275 @@ export function DashboardPage() {
   return (
     <AppShell
       title="Home"
+      wide
       actions={
-        username ? (
-          <Link
-            to={`/${username}`}
-            className="hidden sm:inline-flex items-center gap-1.5 h-10 px-4 rounded-xl border border-[#E7E2F2] dark:border-[#2A2440] bg-white dark:bg-[#161321] text-sm font-medium hover:bg-[#F3EFF9] dark:hover:bg-[#1F1A2F] transition-colors whitespace-nowrap shrink-0"
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTourOpen(true)}
+            aria-label="Quick tour"
+            className="h-11 px-3 rounded-xl border border-[#E5DCF7] dark:border-[#28203C] bg-white dark:bg-[#110E1A] flex items-center gap-1.5 text-xs font-semibold text-[#5D5375] dark:text-[#A89DC4] hover:text-violet-600 dark:hover:text-pink-400 transition-colors"
           >
-            <span>Open my link</span>
-            <ExternalLink className="h-4 w-4" />
+            <HelpCircle className="h-[18px] w-[18px]" aria-hidden="true" />
+            <span className="hidden sm:inline">Tour</span>
+          </button>
+          <Link
+            to="/notifications"
+            aria-label="Notifications"
+            className="h-11 w-11 rounded-xl border border-[#E5DCF7] dark:border-[#28203C] bg-white dark:bg-[#110E1A] flex items-center justify-center text-[#5D5375] dark:text-[#A89DC4] hover:text-violet-600 dark:hover:text-pink-400 transition-colors"
+          >
+            <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
           </Link>
-        ) : null
+          <Link to="/profile" aria-label="Your profile" className="rounded-full shrink-0">
+            <Avatar src={profile?.avatarUrl || ''} name={displayName} size="sm" />
+          </Link>
+        </div>
       }
     >
-      <div className="max-w-3xl mx-auto space-y-8">
-        {/* Primary Action Card: Your Anonymous Link */}
-        <section className="rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] p-6 sm:p-8 shadow-xs">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-bold tracking-wider uppercase text-violet-700 dark:text-violet-300">
-                Your anonymous link
-              </p>
-              {username && (
-                <p className="mt-1 text-base font-semibold text-[#141122] dark:text-[#F4F2FA]">
-                  @{username}
-                </p>
-              )}
-              <p className="mt-1 text-sm sm:text-base text-[#5C5570] dark:text-[#A69EC0]">
-                Share this link with friends so they can send you anonymous messages.
-              </p>
-            </div>
+      <PlatformIntroModal forceOpen={tourOpen} onClose={() => setTourOpen(false)} />
+      <div className="space-y-8">
+        <NotificationPermissionPrompt />
 
-            <div className="flex items-center gap-5 text-sm">
-              <div>
-                <p className="text-xs text-[#5C5570] dark:text-[#A69EC0]">Total</p>
-                <p className="font-display text-2xl font-bold tabular-nums text-[#141122] dark:text-[#F4F2FA]">
-                  {messages.length}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-[#5C5570] dark:text-[#A69EC0]">Unread</p>
-                <p className="font-display text-2xl font-bold tabular-nums text-violet-700 dark:text-violet-300">
-                  {unreadMessagesCount}
-                </p>
-              </div>
-            </div>
-          </div>
+        <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight px-0.5">
+          Your space to connect and play.
+        </h2>
 
-          <div className="mt-5 rounded-2xl bg-[#F5F2FB] dark:bg-[#0F0C18] border border-[#E7E2F2] dark:border-[#2A2440] px-4 sm:px-5 py-4 flex items-center justify-between gap-3">
-            <span className="font-mono text-sm sm:text-base font-medium text-[#141122] dark:text-[#F4F2FA] truncate">
-              {personalUrl || 'Loading your link...'}
+        {/* 1. CONNECT */}
+        <section className="space-y-3">
+          <div className="flex items-baseline justify-between gap-2 px-0.5">
+            <h3 className="font-display text-lg font-bold">Connect</h3>
+            <span className="text-xs text-[#5D5375] dark:text-[#A89DC4]">
+              Your link &amp; anonymous drops
             </span>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <button
-              type="button"
-              disabled={!personalUrl}
-              onClick={() => void handleCopy()}
-              className="h-14 px-5 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-sm sm:text-base font-bold tracking-wide inline-flex items-center justify-center gap-2 transition-colors"
-            >
-              {copied ? <Check className="h-5 w-5" /> : <Copy className="h-5 w-5" />}
-              <span>{copied ? 'COPIED!' : 'COPY LINK'}</span>
-            </button>
-            <a
-              href={waShareUrl || '#'}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-disabled={!waShareUrl}
-              className={`h-14 px-5 rounded-2xl border-2 border-[#E7E2F2] dark:border-[#2A2440] text-[#141122] dark:text-[#F4F2FA] hover:bg-[#F5F2FB] dark:hover:bg-[#1E192E] text-sm sm:text-base font-bold tracking-wide inline-flex items-center justify-center gap-2 transition-colors ${!waShareUrl ? 'pointer-events-none opacity-50' : ''}`}
-            >
-              <MessageCircle className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-              <span>WHATSAPP</span>
-            </a>
-            <button
-              type="button"
-              disabled={!personalUrl}
-              onClick={() => setShareOpen(true)}
-              className="h-14 px-5 rounded-2xl border-2 border-violet-600 dark:border-violet-500 text-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950/35 disabled:opacity-50 text-sm sm:text-base font-bold tracking-wide inline-flex items-center justify-center gap-2 transition-colors"
-            >
-              <Share2 className="h-5 w-5" />
-              <span>SHARE LINK</span>
-            </button>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            {/* Drop Link */}
+            <div className="lg:col-span-5 rounded-3xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C] p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-display text-base font-bold">Your link</p>
+                  {username && (
+                    <span className="font-mono text-xs text-violet-600 dark:text-violet-300">
+                      @{username}
+                    </span>
+                  )}
+                </div>
+                <div className="rounded-2xl bg-[#F4F0FC] dark:bg-[#090710] border border-[#E5DCF7] dark:border-[#28203C] px-4 py-3">
+                  <span className="font-mono text-sm font-medium truncate block">
+                    {personalUrl || 'Loading...'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={!personalUrl}
+                  onClick={() => void handleCopy()}
+                  className="h-11 px-4 rounded-2xl border border-[#E5DCF7] dark:border-[#28203C] hover:bg-[#F2ECFF] dark:hover:bg-[#191426] disabled:opacity-50 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                >
+                  {copied ? (
+                    <Check className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>{copied ? 'Copied' : 'Copy'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!personalUrl}
+                  onClick={() => setShareOpen(true)}
+                  className="h-11 px-4 rounded-2xl hd-gradient-bg hover:opacity-95 disabled:opacity-50 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-opacity whitespace-nowrap"
+                >
+                  <Share2 className="h-4 w-4" aria-hidden="true" />
+                  <span>Share</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Inbox Preview */}
+            <div className="lg:col-span-7 rounded-3xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C] p-5 flex flex-col gap-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <p className="font-display text-base font-bold">Inbox</p>
+                  {unreadMessagesCount > 0 && (
+                    <span className="font-mono text-xs font-bold text-pink-500 dark:text-pink-400 tabular-nums">
+                      {unreadMessagesCount} new
+                    </span>
+                  )}
+                </div>
+                {messages.length > 0 && (
+                  <Link
+                    to="/inbox"
+                    className="text-sm font-semibold text-violet-600 dark:text-pink-400 hover:underline whitespace-nowrap"
+                  >
+                    Open Inbox
+                  </Link>
+                )}
+              </div>
+
+              {messages.length === 0 ? (
+                <div className="flex-1 flex flex-col items-center justify-center text-center py-4 gap-2">
+                  <Inbox className="h-7 w-7 text-violet-500/80" aria-hidden="true" />
+                  <p className="text-sm text-[#5D5375] dark:text-[#A89DC4] max-w-xs">
+                    No messages yet. Share your link to get started.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {recentMessages.map((msg) => (
+                    <div
+                      key={msg.id}
+                      className={`rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 ${
+                        !msg.isRead
+                          ? 'border-violet-500/55 bg-violet-500/5'
+                          : 'border-[#EFEAF8] dark:border-[#211A33] bg-[#FAF8FF] dark:bg-[#0D0A15]'
+                      }`}
+                    >
+                      <Link to={`/messages/${msg.id}`} className="min-w-0 flex-1">
+                        <p className="text-sm font-medium truncate">{msg.content}</p>
+                        <p className="mt-0.5 text-xs text-[#5D5375] dark:text-[#A89DC4]">
+                          {formatRelativeTime(msg.createdAt)}
+                          {!msg.isRead ? ' · New' : ''}
+                        </p>
+                      </Link>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Link
+                          to={`/messages/${msg.id}`}
+                          className="h-9 px-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold inline-flex items-center"
+                        >
+                          Reply
+                        </Link>
+                        <button
+                          type="button"
+                          aria-label="Delete message"
+                          onClick={() => setPendingDelete(msg)}
+                          className="h-9 w-9 rounded-xl text-[#5D5375] dark:text-[#A89DC4] hover:text-rose-500 inline-flex items-center justify-center"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  <p className="text-xs text-[#5D5375] dark:text-[#A89DC4] px-1 pt-0.5">
+                    Tap Reply to answer or share a message card.
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
         </section>
 
-        {/* Secondary Section: Your Messages */}
-        <section className="space-y-4">
-          <div className="flex items-center justify-between gap-4 px-1">
-            <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight uppercase text-[#141122] dark:text-[#F4F2FA]">
-              Your messages
-            </h2>
-            {messages.length > 0 && (
+        {/* 2. PLAY */}
+        <section className="space-y-3">
+          <div className="flex items-baseline justify-between gap-4 px-0.5">
+            <h3 className="font-display text-lg font-bold">Play</h3>
+            <Link
+              to="/play"
+              className="text-sm font-semibold text-violet-600 dark:text-pink-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <span>All games</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {QUICK_PLAY.map(({ to, label, detail, icon: Icon }) => (
               <Link
-                to="/inbox"
-                className="text-sm font-semibold text-violet-700 dark:text-violet-300 hover:underline whitespace-nowrap shrink-0"
+                key={to}
+                to={to}
+                className="group rounded-2xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C] hover:border-violet-500/60 dark:hover:border-pink-500/50 p-5 flex flex-col justify-between gap-4 transition-colors"
               >
-                See all ({messages.length})
+                <div className="space-y-2.5">
+                  <Icon className="h-5 w-5 text-violet-600 dark:text-pink-400" aria-hidden="true" />
+                  <div>
+                    <p className="font-display text-base font-bold">{label}</p>
+                    <p className="mt-1 text-sm text-[#5D5375] dark:text-[#A89DC4] leading-snug">
+                      {detail}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-sm font-semibold text-violet-600 dark:text-pink-400 inline-flex items-center gap-1">
+                  Start
+                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        {/* 3. HANG OUT */}
+        <section className="space-y-3">
+          <div className="flex items-baseline justify-between gap-2 px-0.5">
+            <h3 className="font-display text-lg font-bold">Hang Out</h3>
+            <span className="text-xs text-[#5D5375] dark:text-[#A89DC4]">HushDrop Circles</span>
+          </div>
+
+          <div className={`grid grid-cols-1 ${activeCircle ? 'lg:grid-cols-12' : ''} gap-4`}>
+            <div
+              className={`${
+                activeCircle ? 'lg:col-span-7' : ''
+              } relative overflow-hidden rounded-3xl bg-[#0B0814] border border-violet-500/35 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5 text-white`}
+            >
+              <img
+                src={circlesHeroArt}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 h-full w-full object-cover opacity-45 pointer-events-none select-none"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-[#07060B]/95 via-[#07060B]/70 to-[#07060B]/35 pointer-events-none" />
+
+              <div className="relative z-10 space-y-1">
+                <h4 className="font-display text-xl font-bold">Create a Circle</h4>
+                <p className="text-sm text-white/80">
+                  Create a room, invite your friends, and play together.
+                </p>
+              </div>
+
+              <div className="relative z-10 flex flex-wrap gap-2.5 shrink-0">
+                <Link
+                  to="/circles/new"
+                  className="h-11 px-5 rounded-2xl bg-white text-[#120D21] hover:bg-violet-50 text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                >
+                  <Orbit className="h-4 w-4 text-violet-600" aria-hidden="true" />
+                  <span>Create a Circle</span>
+                </Link>
+                <Link
+                  to="/circles"
+                  className="h-11 px-5 rounded-2xl bg-white/12 hover:bg-white/20 backdrop-blur-sm border border-white/20 text-white text-sm font-semibold inline-flex items-center justify-center transition-colors whitespace-nowrap"
+                >
+                  Join room
+                </Link>
+              </div>
+            </div>
+
+            {activeCircle && (
+              <Link
+                to={`/circles/${activeCircle.roomCode}`}
+                className="lg:col-span-5 rounded-3xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C] hover:border-violet-500/60 p-5 flex items-center justify-between gap-4 transition-colors"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="h-12 w-12 rounded-2xl bg-violet-500/15 flex items-center justify-center text-2xl shrink-0">
+                    <span aria-hidden="true">{activeCircle.avatarEmoji}</span>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs text-[#5D5375] dark:text-[#A89DC4] font-semibold">
+                      Recent Circle
+                    </p>
+                    <p className="font-display text-base font-bold truncate">{activeCircle.name}</p>
+                    <p className="text-xs font-mono text-[#5D5375] dark:text-[#A89DC4] inline-flex items-center gap-1 mt-0.5 tabular-nums">
+                      <Users className="h-3 w-3" aria-hidden="true" />
+                      {activeCircle.roomCode}
+                    </p>
+                  </div>
+                </div>
+                <span className="h-10 px-4 rounded-xl bg-violet-600 text-white text-xs font-bold inline-flex items-center shrink-0">
+                  Enter
+                </span>
               </Link>
             )}
           </div>
-
-          {messages.length === 0 ? (
-            <div className="rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] px-6 py-12 sm:py-14 text-center">
-              <div className="mx-auto h-14 w-14 rounded-2xl bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 flex items-center justify-center">
-                <MessageSquare className="h-7 w-7" />
-              </div>
-              <h3 className="mt-5 font-display text-xl font-bold text-[#141122] dark:text-[#F4F2FA]">
-                No messages yet.
-              </h3>
-              <p className="mt-2 text-base text-[#5C5570] dark:text-[#A69EC0] max-w-sm mx-auto leading-relaxed">
-                Share your anonymous link with friends to start receiving messages.
-              </p>
-              {username && (
-                <button
-                  type="button"
-                  onClick={() => setShareOpen(true)}
-                  className="mt-6 h-13 px-7 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-base font-bold tracking-wide inline-flex items-center justify-center gap-2 transition-colors"
-                >
-                  <Share2 className="h-5 w-5" />
-                  <span>SHARE MY LINK</span>
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {recentMessages.map((msg) => (
-                <article
-                  key={msg.id}
-                  className={`rounded-3xl bg-white dark:bg-[#161321] border p-5 sm:p-6 transition-colors ${
-                    !msg.isRead
-                      ? 'border-violet-300 dark:border-violet-700'
-                      : 'border-[#E7E2F2] dark:border-[#2A2440]'
-                  }`}
-                >
-                  <p className="text-base sm:text-lg leading-relaxed text-[#141122] dark:text-[#F4F2FA]">
-                    {msg.content}
-                  </p>
-                  <p className="mt-2.5 text-sm text-[#5C5570] dark:text-[#A69EC0]">
-                    {formatRelativeTime(msg.createdAt)}
-                    {!msg.isRead ? ' · New' : ''}
-                  </p>
-
-                  <div className="mt-4 pt-4 border-t border-[#EFEAF8] dark:border-[#241E38] flex flex-wrap items-center gap-2.5">
-                    <Link
-                      to={`/messages/${msg.id}`}
-                      className="h-11 px-5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold inline-flex items-center justify-center transition-colors"
-                    >
-                      Reply / Share
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => setPendingDelete(msg)}
-                      className="h-11 px-4 rounded-xl border border-[#E7E2F2] dark:border-[#2A2440] text-sm font-medium text-[#5C5570] dark:text-[#A69EC0] hover:text-rose-600 hover:border-rose-300 dark:hover:border-rose-800 inline-flex items-center gap-2 transition-colors"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      <span>Delete</span>
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
         </section>
       </div>
 
@@ -224,7 +403,7 @@ export function DashboardPage() {
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title="Delete message?"
-        description="This message will be permanently deleted from your inbox."
+        description="This permanently deletes the message."
         confirmLabel="Delete"
         destructive
         busy={busy}

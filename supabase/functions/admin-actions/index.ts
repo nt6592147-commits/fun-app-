@@ -5,6 +5,7 @@ import {
   jsonResponse,
   readJsonBody,
 } from '../_shared/cors.ts';
+import { dispatchPushNotification } from '../_shared/push.ts';
 
 const ALLOWED_MESSAGE_STATUSES = new Set(['active', 'flagged', 'removed']);
 const ALLOWED_REPORT_STATUSES = new Set(['open', 'reviewed', 'resolved', 'dismissed']);
@@ -144,6 +145,11 @@ Deno.serve(async (req: Request) => {
         userId,
         { is_suspended: body.isSuspended }
       );
+      try {
+        await dispatchPushNotification(adminClient, { userId, event: 'account' });
+      } catch {
+        // Non-blocking
+      }
       return jsonResponse({ ok: true });
     }
 

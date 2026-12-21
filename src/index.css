@@ -9,26 +9,28 @@
 
 :root {
   color-scheme: light;
-  --hd-canvas: #faf9fc;
+  --hd-canvas: #faf8ff;
   --hd-surface: #ffffff;
-  --hd-surface-muted: #f3eff9;
-  --hd-border: #e7e2f2;
-  --hd-text: #141122;
-  --hd-text-muted: #5c5570;
+  --hd-surface-muted: #f2ecff;
+  --hd-border: #e5dcf7;
+  --hd-text: #120d21;
+  --hd-text-muted: #5d5375;
   --hd-accent: #7c3aed;
   --hd-accent-hover: #6d28d9;
+  --hd-pink: #ec4899;
 }
 
 .dark {
   color-scheme: dark;
-  --hd-canvas: #0d0b14;
-  --hd-surface: #161321;
-  --hd-surface-muted: #1f1a2f;
-  --hd-border: #2a2440;
-  --hd-text: #f4f2fa;
-  --hd-text-muted: #a69ec0;
+  --hd-canvas: #07060b;
+  --hd-surface: #110e1a;
+  --hd-surface-muted: #191426;
+  --hd-border: #28203c;
+  --hd-text: #f6f3ff;
+  --hd-text-muted: #a89dc4;
   --hd-accent: #8b5cf6;
   --hd-accent-hover: #7c3aed;
+  --hd-pink: #ec4899;
 }
 
 @layer base {
@@ -36,6 +38,8 @@
     font-family: var(--font-sans);
     scroll-behavior: smooth;
     -webkit-tap-highlight-color: transparent;
+    background-color: var(--hd-canvas);
+    color: var(--hd-text);
   }
 
   h1, h2, h3, h4, .font-display {
@@ -44,12 +48,30 @@
 
   body {
     overflow-x: hidden;
+    background-color: var(--hd-canvas);
+    color: var(--hd-text);
   }
 
   :focus-visible {
-    outline: 2px solid #7c3aed;
+    outline: 2px solid #8b5cf6;
     outline-offset: 2px;
   }
+}
+
+.hd-gradient-text {
+  background: linear-gradient(120deg, #a78bfa 0%, #c084fc 48%, #f472b6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hd-gradient-bg {
+  background: linear-gradient(135deg, #7c3aed 0%, #9333ea 52%, #ec4899 100%);
+}
+
+.hd-card {
+  background-color: var(--hd-surface);
+  border: 1px solid var(--hd-border);
 }
 
 .text-balance {
@@ -63,6 +85,21 @@
 /* Safe area padding for iOS standalone PWA */
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@keyframes hd-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-hd-pop-in {
+  animation: hd-pop-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

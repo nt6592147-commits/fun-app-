@@ -1,4 +1,6 @@
+import type { User } from '@supabase/supabase-js';
 import { callTrustedBackend, supabase } from '../lib/supabase';
+import { unsubscribeCurrentDevice } from './pushService';
 import { normalizeHandle } from '../utils/usernameSuggestions';
 
 const REMEMBERED_USERNAME_KEY = 'hushdrop_remembered_username';
@@ -26,13 +28,20 @@ export function setRememberedUsername(username: string): void {
 interface AuthSessionPayload {
   username: string;
   recoveryCode?: string;
+  sessionReady?: boolean;
   session?: { access_token: string; refresh_token: string } | null;
 }
 
 export async function signUpWithUsername(
   rawUsername: string,
   password: string
-): Promise<{ userId: string; username: string; recoveryCode: string }> {
+): Promise<{
+  userId: string;
+  username: string;
+  recoveryCode: string;
+  user: User | null;
+  hasSession: boolean;
+}> {
   const res = await callTrustedBackend<AuthSessionPayload>({
     functionName: 'auth-username',
     apiPath: '/api/auth/signup',
@@ -44,26 +53,33 @@ export async function signUpWithUsername(
   }
 
   let userId = '';
+  let user: User | null = null;
+  let hasSession = false;
+
   if (res.data.session?.access_token && res.data.session?.refresh_token) {
     const { data, error } = await supabase.auth.setSession({
       access_token: res.data.session.access_token,
       refresh_token: res.data.session.refresh_token,
     });
     if (error) throw new Error(error.message);
-    userId = data.user?.id || '';
+    user = data.user ?? null;
+    userId = user?.id || '';
+    hasSession = Boolean(data.session && user);
   }
 
   return {
     userId,
     username: res.data.username || normalizeHandle(rawUsername),
     recoveryCode: res.data.recoveryCode || '',
+    user,
+    hasSession,
   };
 }
 
 export async function loginWithUsername(
   rawUsername: string,
   password: string
-): Promise<{ userId: string; username: string }> {
+): Promise<{ userId: string; username: string; user: User | null }> {
   const res = await callTrustedBackend<AuthSessionPayload>({
     functionName: 'auth-username',
     apiPath: '/api/auth/login',
@@ -78,11 +94,14 @@ export async function loginWithUsername(
     access_token: res.data.session.access_token,
     refresh_token: res.data.session.refresh_token,
   });
-  if (error) throw new Error(error.message);
+  if (error || !data.session || !data.user) {
+    throw new Error(error?.message || 'Could not complete sign-in. Please try again.');
+  }
 
   return {
-    userId: data.user?.id || '',
+    userId: data.user.id,
     username: res.data.username || normalizeHandle(rawUsername),
+    user: data.user,
   };
 }
 
@@ -148,5 +167,6 @@ export async function getRecoveryStatus(): Promise<{ hasRecoveryCode: boolean; b
 }
 
 export async function logoutUser(): Promise<void> {
+  await unsubscribeCurrentDevice().catch(() => {});
   await supabase.auth.signOut();
 }

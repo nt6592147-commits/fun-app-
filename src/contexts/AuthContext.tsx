@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { AnonymousMessage, AppNotification, UserProfile } from '../types';
@@ -20,7 +20,8 @@ interface AuthContextValue {
   notifications: AppNotification[];
   unreadMessagesCount: number;
   unreadNotificationsCount: number;
-  refreshProfile: () => Promise<void>;
+  refreshProfile: (overrideUid?: string) => Promise<void>;
+  applyAuthenticatedUser: (nextUser: User) => Promise<void>;
   setLocalProfile: (updater: (prev: UserProfile | null) => UserProfile | null) => void;
 }
 
@@ -114,38 +115,69 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, uid]);
 
-  const refreshProfile = useCallback(async () => {
-    if (!uid || !isSupabaseConfigured) return;
-    const latest = await getUserProfile(uid);
+  const refreshProfile = useCallback(
+    async (overrideUid?: string) => {
+      const targetUid = overrideUid || uid;
+      if (!targetUid || !isSupabaseConfigured) return;
+      const latest = await getUserProfile(targetUid).catch(() => null);
+      if (latest) {
+        setProfile(latest);
+      }
+    },
+    [uid]
+  );
+
+  const applyAuthenticatedUser = useCallback(async (nextUser: User) => {
+    setUser({ uid: nextUser.id, user: nextUser });
+    setAuthReady(true);
+    if (!isSupabaseConfigured) return;
+    const latest = await getUserProfile(nextUser.id).catch(() => null);
     if (latest) {
       setProfile(latest);
     }
-  }, [uid]);
+  }, []);
 
   // Admin role comes strictly from PostgreSQL profiles.role (never client flags or hardcoded emails)
   const isAdmin = Boolean(user && profile?.role === 'admin' && !profile?.isSuspended);
 
-  const unreadMessagesCount = messages.filter((m) => !m.isRead).length;
-  const unreadNotificationsCount = notifications.filter((n) => !n.isRead).length;
-
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        profile,
-        authReady,
-        isAdmin,
-        messages,
-        notifications,
-        unreadMessagesCount,
-        unreadNotificationsCount,
-        refreshProfile,
-        setLocalProfile: setProfile,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const unreadMessagesCount = useMemo(
+    () => messages.reduce((sum, m) => sum + (m.isRead ? 0 : 1), 0),
+    [messages]
   );
+  const unreadNotificationsCount = useMemo(
+    () => notifications.reduce((sum, n) => sum + (n.isRead ? 0 : 1), 0),
+    [notifications]
+  );
+
+  const contextValue = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      profile,
+      authReady,
+      isAdmin,
+      messages,
+      notifications,
+      unreadMessagesCount,
+      unreadNotificationsCount,
+      refreshProfile,
+      applyAuthenticatedUser,
+      setLocalProfile: setProfile,
+    }),
+    [
+      user,
+      profile,
+      authReady,
+      isAdmin,
+      messages,
+      notifications,
+      unreadMessagesCount,
+      unreadNotificationsCount,
+      refreshProfile,
+      applyAuthenticatedUser,
+    ]
+  );
+
+  return <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {

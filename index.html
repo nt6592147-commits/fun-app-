@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Hushdrop — Get anonymous messages from anyone</title>
-    <meta name="description" content="Create your personal link, share it anywhere, and receive anonymous messages, questions, and compliments with built-in safety moderation." />
-    <meta property="og:title" content="Hushdrop — Get anonymous messages from anyone" />
-    <meta property="og:description" content="Create your personal link, share it anywhere, and receive anonymous messages, questions, and compliments with built-in safety moderation." />
+    <title>HushDrop — Connect. Play. Have Fun.</title>
+    <meta name="description" content="Send anonymous messages, play games, and have fun with friends on HushDrop." />
+    <meta property="og:title" content="HushDrop — Connect. Play. Have Fun." />
+    <meta property="og:description" content="Send anonymous messages, play games, and have fun with friends on HushDrop." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#7C3AED" />
@@ -23,15 +23,16 @@
       (function () {
         try {
           var saved = localStorage.getItem('hushdrop_theme');
-          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          if (saved === 'dark' || (!saved && prefersDark)) {
+          if (saved !== 'light') {
             document.documentElement.classList.add('dark');
           }
-        } catch (e) {}
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+        }
       })();
     </script>
   </head>
-  <body class="bg-[#FAF9FC] text-[#141122] dark:bg-[#0D0B14] dark:text-[#F4F2FA] antialiased selection:bg-violet-500/20 selection:text-violet-700 dark:selection:text-violet-200">
+  <body class="bg-[#FAF8FF] text-[#120D21] dark:bg-[#07060B] dark:text-[#F6F3FF] antialiased selection:bg-violet-500/25 selection:text-violet-700 dark:selection:text-violet-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

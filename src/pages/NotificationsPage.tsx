@@ -16,6 +16,8 @@ function iconForType(type: NotificationType) {
       return MessageSquare;
     case 'reaction':
       return Heart;
+    case 'response':
+      return MessageSquare;
     case 'moderation':
       return Shield;
     default:
@@ -30,16 +32,25 @@ export function NotificationsPage() {
     <AppShell
       title="Notifications"
       actions={
-        unreadNotificationsCount > 0 ? (
-          <button
-            type="button"
-            onClick={() => void markAllNotificationsRead(notifications)}
+        <div className="flex items-center gap-2 shrink-0">
+          <Link
+            to="/settings#notifications"
             className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[#E7E2F2] dark:border-[#2A2440] text-xs font-medium hover:bg-[#F3EFF9] dark:hover:bg-[#1F1A2F] whitespace-nowrap shrink-0"
           >
-            <CheckCheck className="h-3.5 w-3.5" />
-            <span>Mark all read</span>
-          </button>
-        ) : null
+            <Bell className="h-3.5 w-3.5" />
+            <span>Alert settings</span>
+          </Link>
+          {unreadNotificationsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => void markAllNotificationsRead(notifications)}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[#E7E2F2] dark:border-[#2A2440] text-xs font-medium hover:bg-[#F3EFF9] dark:hover:bg-[#1F1A2F] whitespace-nowrap shrink-0"
+            >
+              <CheckCheck className="h-3.5 w-3.5" />
+              <span>Mark all read</span>
+            </button>
+          )}
+        </div>
       }
     >
       <section className="rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] overflow-hidden">

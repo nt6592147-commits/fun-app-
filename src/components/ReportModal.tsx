@@ -66,7 +66,7 @@ export function ReportModal({ open, onClose, onSubmit }: ReportModalProps) {
         </div>
 
         <p className="mt-2 text-sm text-[#5C5570] dark:text-[#A69EC0]">
-          Reports go straight to our moderation queue. The sender is never notified.
+          Reports go straight to our safety team. The sender is never told you reported them.
         </p>
 
         <fieldset className="mt-4 space-y-2">
@@ -97,14 +97,14 @@ export function ReportModal({ open, onClose, onSubmit }: ReportModalProps) {
 
         <label className="block mt-4">
           <span className="text-xs font-semibold text-[#5C5570] dark:text-[#A69EC0]">
-            Additional context (optional)
+            Extra details (optional)
           </span>
           <textarea
             value={details}
             onChange={(e) => setDetails(e.target.value)}
             maxLength={400}
             rows={2}
-            placeholder="Share anything that helps moderators review this quickly."
+            placeholder="Tell us anything that helps our team review this quickly."
             className="mt-1.5 w-full rounded-xl border border-[#E7E2F2] dark:border-[#2A2440] bg-[#FAF9FC] dark:bg-[#0F0C18] px-3.5 py-2.5 text-sm text-[#141122] dark:text-[#F4F2FA] placeholder:text-[#8E86A3] focus:border-violet-600 focus:outline-none resize-none"
           />
         </label>

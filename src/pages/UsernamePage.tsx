@@ -1,54 +1,104 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Check, Loader2 } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Check, Copy, Loader2, Share2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { UsernameSuggestionChips } from '../components/UsernameSuggestionChips';
 import { claimUsername } from '../services/userService';
-import { checkUsernameWithSuggestions } from '../services/usernameService';
-import { getShareOrigin } from '../utils/formatters';
-import { normalizeHandle, type UsernameSuggestion } from '../utils/usernameSuggestions';
+import {
+  buildLocalSuggestionStatuses,
+  checkUsernameWithSuggestions,
+  getCachedHandleAvailability,
+  invalidateUsernameCache,
+  type UsernameSuggestionStatus,
+} from '../services/usernameService';
+import { buildPersonalLink, buildWhatsAppShareUrl, getShareOrigin } from '../utils/formatters';
+import { buildWhatsAppDirectText } from '../utils/shareCardGenerator';
+import { validateUsername } from '../utils/moderation';
+import { normalizeHandle } from '../utils/usernameSuggestions';
+
+const TOTAL_STEPS = 2;
 
 export function UsernamePage() {
   const { user, profile, refreshProfile } = useAuth();
   const navigate = useNavigate();
 
+  const [step, setStep] = useState(() => (profile?.username ? 1 : 0));
   const [input, setInput] = useState(profile?.username || '');
   const [checking, setChecking] = useState(false);
-  const [available, setAvailable] = useState<boolean | null>(null);
+  const [available, setAvailable] = useState<boolean | null>(() => (profile?.username ? true : null));
   const [feedback, setFeedback] = useState('');
-  const [suggestions, setSuggestions] = useState<UsernameSuggestion[]>([]);
+  const [suggestionStatuses, setSuggestionStatuses] = useState<UsernameSuggestionStatus[]>([]);
   const [saving, setSaving] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const normalized = normalizeHandle(input);
+  const activeUsername = profile?.username || normalized;
+  const personalUrl = activeUsername ? buildPersonalLink(activeUsername) : `${getShareOrigin()}/yourname`;
 
   useEffect(() => {
-    if (!input.trim()) {
+    const trimmed = input.trim();
+    if (!trimmed) {
       setAvailable(null);
       setFeedback('');
-      setSuggestions([]);
+      setSuggestionStatuses([]);
+      setChecking(false);
       return;
     }
 
-    const timer = setTimeout(async () => {
-      setChecking(true);
-      const res = await checkUsernameWithSuggestions(input);
-      setAvailable(res.available);
-      setFeedback(res.error || (res.available ? 'This username is available!' : ''));
-      setSuggestions(res.suggestions);
+    if (profile?.username && normalizeHandle(trimmed) === profile.username) {
+      setAvailable(true);
+      setFeedback('');
       setChecking(false);
-    }, 320);
+      return;
+    }
 
-    return () => clearTimeout(timer);
-  }, [input]);
+    const instantSuggestions = buildLocalSuggestionStatuses(trimmed);
+    setSuggestionStatuses(instantSuggestions);
 
-  const handleSubmit = async (e: FormEvent) => {
+    const validation = validateUsername(trimmed);
+    if (validation.valid) {
+      const cached = getCachedHandleAvailability(validation.normalized);
+      const allResolved = instantSuggestions.every((s) => s.status !== 'checking');
+      if (cached !== null && (cached === true || allResolved)) {
+        setAvailable(cached);
+        setFeedback(cached ? 'Available.' : `"${trimmed}" is taken.`);
+        setChecking(false);
+        return;
+      }
+    } else if (trimmed.length < 3 && instantSuggestions.length > 0) {
+      setAvailable(null);
+      setFeedback('');
+      setChecking(false);
+      return;
+    }
+
+    let cancelled = false;
+    setChecking(true);
+    const timer = window.setTimeout(async () => {
+      const res = await checkUsernameWithSuggestions(trimmed);
+      if (cancelled) return;
+      setAvailable(res.available);
+      setFeedback(res.error || (res.available ? 'Available.' : ''));
+      setSuggestionStatuses(res.suggestionStatuses);
+      setChecking(false);
+    }, 260);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [input, profile?.username]);
+
+  const handleClaimUsername = async (e: FormEvent) => {
     e.preventDefault();
     if (!user || !profile) return;
     setSaving(true);
     setFeedback('');
     try {
-      await claimUsername(user.uid, input);
+      const saved = await claimUsername(user.uid, input);
+      invalidateUsernameCache(saved);
       await refreshProfile();
-      navigate('/dashboard');
+      setStep(1);
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'Unable to save username.');
       setAvailable(false);
@@ -57,78 +107,149 @@ export function UsernamePage() {
     }
   };
 
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(personalUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
+  const progressPct = Math.round(((step + 1) / TOTAL_STEPS) * 100);
+
   return (
-    <div className="min-h-screen bg-[#FAF9FC] dark:bg-[#0D0B14] text-[#141122] dark:text-[#F4F2FA] flex items-center justify-center px-5 py-12">
-      <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] p-7 sm:p-8">
-        <p className="font-display text-xl font-bold text-violet-700 dark:text-violet-300">
-          Hushdrop
-        </p>
-        <h1 className="mt-4 font-display text-2xl sm:text-3xl font-bold tracking-tight">
-          Choose your username
-        </h1>
-        <p className="mt-2 text-base text-[#5C5570] dark:text-[#A69EC0]">
-          This becomes your anonymous messaging link.
-        </p>
+    <div className="min-h-screen bg-[#FAF8FF] dark:bg-[#07060B] text-[#120D21] dark:text-[#F6F3FF] flex items-center justify-center px-5 py-10">
+      <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C] p-7 sm:p-8 shadow-sm">
+        <div className="flex items-center justify-between gap-3">
+          <span className="font-display text-lg font-bold hd-gradient-text">HushDrop</span>
+          <span className="text-xs font-mono text-[#5D5375] dark:text-[#A89DC4] tabular-nums">
+            {step + 1} / {TOTAL_STEPS}
+          </span>
+        </div>
+        <div className="mt-3 h-1.5 rounded-full bg-[#EFEAF8] dark:bg-[#1E1730] overflow-hidden">
+          <div
+            className="h-full hd-gradient-bg transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4">
-          <label className="block">
-            <span className="text-sm font-semibold">Username</span>
-            <div className="mt-2 flex items-center rounded-2xl border border-[#E7E2F2] dark:border-[#2A2440] bg-[#FAF9FC] dark:bg-[#0F0C18] px-4 focus-within:border-violet-600">
-              <input
-                type="text"
-                required
-                minLength={3}
-                maxLength={24}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder="Choose a username"
-                className="flex-1 h-13 bg-transparent text-base text-[#141122] dark:text-[#F4F2FA] focus:outline-none"
-              />
-              {checking && <Loader2 className="h-5 w-5 animate-spin text-[#5C5570]" />}
-              {!checking && available === true && <Check className="h-5 w-5 text-emerald-600" />}
+        {/* Step 1: Username */}
+        {step === 0 && (
+          <form onSubmit={(e) => void handleClaimUsername(e)} className="mt-6 space-y-4">
+            <div>
+              <h1 className="font-display text-2xl font-bold tracking-tight">Pick your username</h1>
+              <p className="mt-1 text-sm text-[#5D5375] dark:text-[#A89DC4]">
+                This creates your Drop Link.
+              </p>
             </div>
-          </label>
 
-          <div className="rounded-2xl bg-[#F6F3FB] dark:bg-[#1D182C] px-4 py-3">
-            <p className="text-xs font-medium text-[#5C5570] dark:text-[#A69EC0]">Your link</p>
-            <p className="mt-0.5 font-mono text-sm text-[#141122] dark:text-[#F4F2FA] truncate">
+            <label className="block">
+              <span className="sr-only">Username</span>
+              <div className="flex items-center rounded-2xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-4 focus-within:border-violet-500">
+                <span className="text-[#5D5375] dark:text-[#A89DC4] font-mono mr-1">@</span>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={24}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder="yourname"
+                  className="flex-1 h-12 bg-transparent text-base focus:outline-none"
+                />
+                {checking && <Loader2 className="h-5 w-5 animate-spin text-[#5D5375]" />}
+                {!checking && available === true && <Check className="h-5 w-5 text-emerald-500" />}
+              </div>
+            </label>
+
+            <p className="font-mono text-xs text-[#5D5375] dark:text-[#A89DC4] truncate px-1">
               {getShareOrigin()}/{normalized || 'yourname'}
             </p>
-          </div>
 
-          {feedback && (
-            <p
-              className={`text-sm font-medium ${
-                available ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-              }`}
+            {feedback && (
+              <p className={`text-sm font-medium ${available ? 'text-emerald-500' : 'text-rose-500'}`}>
+                {feedback}
+              </p>
+            )}
+
+            {suggestionStatuses.length > 0 && available !== true && (
+              <UsernameSuggestionChips
+                items={suggestionStatuses}
+                heading="Try:"
+                onSelect={(item) => {
+                  if (item.status === 'taken') return;
+                  setInput(item.display);
+                  if (item.status === 'available') {
+                    setAvailable(true);
+                    setFeedback('Available.');
+                    setChecking(false);
+                  }
+                }}
+                maxItems={6}
+              />
+            )}
+
+            <button
+              type="submit"
+              disabled={saving || checking || !available}
+              className="w-full h-12 rounded-2xl hd-gradient-bg text-white text-sm font-bold disabled:opacity-50"
             >
-              {feedback}
-            </p>
-          )}
+              {saving ? 'Saving...' : 'Get your link'}
+            </button>
+          </form>
+        )}
 
-          {suggestions.length > 0 && !available && (
-            <div className="flex flex-wrap gap-2">
-              {suggestions.slice(0, 6).map((s) => (
-                <button
-                  key={s.handle}
-                  type="button"
-                  onClick={() => setInput(s.display)}
-                  className="h-10 px-3.5 rounded-xl bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800 text-sm font-medium hover:bg-violet-100 dark:hover:bg-violet-900/50 transition-colors"
-                >
-                  {s.display}
-                </button>
-              ))}
+        {/* Step 2: Link & Share */}
+        {step === 1 && (
+          <div className="mt-6 space-y-5">
+            <div>
+              <h1 className="font-display text-2xl font-bold tracking-tight">Your link is ready</h1>
+              <p className="mt-1 text-sm text-[#5D5375] dark:text-[#A89DC4]">
+                Share it anywhere to receive messages.
+              </p>
             </div>
-          )}
 
-          <button
-            type="submit"
-            disabled={saving || checking || !available}
-            className="w-full h-14 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-base font-bold transition-colors disabled:opacity-50"
-          >
-            {saving ? 'Saving...' : 'Save username'}
-          </button>
-        </form>
+            <div className="rounded-2xl bg-[#F4F0FC] dark:bg-[#090710] border border-[#E5DCF7] dark:border-[#28203C] p-3.5 flex items-center justify-between gap-2">
+              <span className="font-mono text-sm truncate">{personalUrl}</span>
+              <button
+                type="button"
+                onClick={() => void handleCopy()}
+                className="h-10 px-3.5 rounded-xl bg-violet-600 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+              >
+                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>{copied ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+
+            <a
+              href={buildWhatsAppShareUrl(buildWhatsAppDirectText(personalUrl))}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <Share2 className="h-4 w-4" />
+              <span>Share on WhatsApp</span>
+            </a>
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => navigate('/dashboard')}
+                className="w-full h-12 rounded-2xl hd-gradient-bg text-white text-sm font-bold"
+              >
+                Enter HushDrop
+              </button>
+              <Link
+                to="/circles/new"
+                className="w-full h-11 rounded-2xl border border-[#E5DCF7] dark:border-[#28203C] text-sm font-semibold inline-flex items-center justify-center hover:bg-[#F2ECFF] dark:hover:bg-[#191426] transition-colors"
+              >
+                Create a Circle
+              </Link>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -10,6 +10,7 @@ import type {
   SharedResponse,
 } from '../types';
 import { moderateMessageInput } from '../utils/moderation';
+import { triggerSelfPushEvent } from './pushService';
 
 function mapMessageRow(row: Record<string, unknown>): AnonymousMessage {
   return {
@@ -288,9 +289,11 @@ export async function saveMessageResponse(
     if (error) {
       handleSupabaseError(error, OperationType.CREATE, 'shared_responses');
     }
+    void triggerSelfPushEvent('response', message.id).catch(() => {});
     return data?.id ? String(data.id) : null;
   }
 
+  void triggerSelfPushEvent('response', message.id).catch(() => {});
   return null;
 }
 
@@ -331,6 +334,7 @@ export async function reactToMessage(
   if (error) {
     handleSupabaseError(error, OperationType.CREATE, 'reactions');
   }
+  void triggerSelfPushEvent('reaction', messageId).catch(() => {});
 }
 
 export async function listAllMessagesAdmin(): Promise<AnonymousMessage[]> {

@@ -40,12 +40,15 @@ test('sanitizeText strips HTML angle brackets and control chars', () => {
   assert.equal(sanitizeText('<script>alert(1)</script> hello'), 'scriptalert(1)/script hello');
 });
 
-test('validateUsername checks format, length, and reserved names', () => {
+test('validateUsername checks format, length, emails, and reserved names', () => {
   assert.equal(validateUsername('Nathan_99').valid, true);
   assert.equal(validateUsername('Nathan_99').normalized, 'nathan_99');
   assert.equal(validateUsername('ab').valid, false);
   assert.equal(validateUsername('admin').valid, false);
   assert.equal(validateUsername('bad name!').valid, false);
+  assert.equal(validateUsername('bad name!').error, 'Use only letters, numbers, and underscores.');
+  assert.equal(validateUsername('alice@gmail.com').valid, false);
+  assert.equal(validateUsername('alice@gmail.com').error, 'Use a username, not an email address.');
 });
 
 test('isValidHttpUrl permits safe schemes and relative paths only', () => {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   generateUsernameSuggestions,
   generateRecoveryCode,
+  looksLikeEmail,
   normalizeHandle,
   normalizeRecoveryCode,
   toInternalAuthIdentifier,
@@ -42,6 +43,14 @@ test('generateUsernameSuggestions enforces length limit and returns empty for 1 
 
 test('normalizeHandle strips spaces, symbols, and leading @', () => {
   assert.equal(normalizeHandle('  @Nathan_Cole! '), 'nathan_cole');
+});
+
+test('looksLikeEmail distinguishes email addresses from usernames and @handles', () => {
+  assert.equal(looksLikeEmail('alice@gmail.com'), true);
+  assert.equal(looksLikeEmail('  user.name@domain.co.uk  '), true);
+  assert.equal(looksLikeEmail('@nathan'), false);
+  assert.equal(looksLikeEmail('nathan_21'), false);
+  assert.equal(looksLikeEmail(''), false);
 });
 
 test('generateRecoveryCode matches readable grouped format', () => {

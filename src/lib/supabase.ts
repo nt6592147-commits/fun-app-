@@ -42,12 +42,29 @@ export const supabase: SupabaseClient = createClient(clientUrl, clientAnonKey, {
 });
 
 export function getSupabaseConfigMessage(): string {
-  return 'Supabase is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment variables (and SUPABASE_SERVICE_ROLE_KEY on the server) to connect live data.';
+  return 'Online features are not ready yet. Please check back in a little while.';
 }
 
+const MISSING_FUNCTION_TTL_MS = 5 * 60 * 1000;
+const missingFunctions = new Map<string, number>();
+
+function isFunctionMarkedMissing(name: string): boolean {
+  const expiresAt = missingFunctions.get(name);
+  if (!expiresAt) return false;
+  if (Date.now() > expiresAt) {
+    missingFunctions.delete(name);
+    return false;
+  }
+  return true;
+}
+
+const useSupabaseEdgeFunctions =
+  cleanValue(import.meta.env.VITE_USE_SUPABASE_EDGE_FUNCTIONS as string | undefined).toLowerCase() === 'true';
+
 /**
- * Calls a Supabase Edge Function first when configured, falling back to the
- * matching Express server route (`/api/*`) when running in Node full-stack mode.
+ * Calls the matching Express server route (`/api/*`) directly by default.
+ * Only attempts Supabase Edge Functions first when explicitly opted in via
+ * `VITE_USE_SUPABASE_EDGE_FUNCTIONS=true`.
  */
 export async function callTrustedBackend<T>(input: {
   functionName: string;
@@ -62,8 +79,8 @@ export async function callTrustedBackend<T>(input: {
     headers.Authorization = `Bearer ${sessionData.access_token}`;
   }
 
-  // Prefer Supabase Edge Function when deployed and configured
-  if (isSupabaseConfigured) {
+  // Only call cross-origin Supabase Edge Functions when explicitly enabled
+  if (useSupabaseEdgeFunctions && isSupabaseConfigured && !isFunctionMarkedMissing(functionName)) {
     try {
       const fnUrl = `${rawUrl.replace(/\/+$/, '')}/functions/v1/${functionName}`;
       const res = await fetch(fnUrl, {
@@ -78,8 +95,9 @@ export async function callTrustedBackend<T>(input: {
         const data = (await res.json().catch(() => ({}))) as T & { error?: string };
         return { ok: res.ok, status: res.status, data };
       }
+      missingFunctions.set(functionName, Date.now() + MISSING_FUNCTION_TTL_MS);
     } catch {
-      // Fall through to local/Vercel Express API route
+      missingFunctions.set(functionName, Date.now() + MISSING_FUNCTION_TTL_MS);
     }
   }
 
@@ -88,6 +106,19 @@ export async function callTrustedBackend<T>(input: {
     headers,
     body: method === 'POST' ? JSON.stringify(body) : undefined,
   });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  const text = await res.text().catch(() => '');
+  let data = {} as T & { error?: string };
+  if (text) {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (parsed && typeof parsed === 'object') {
+        data = parsed as T & { error?: string };
+      }
+    } catch {
+      if (!res.ok) {
+        data = { error: 'Could not reach the server right now. Please try again.' } as T & { error?: string };
+      }
+    }
+  }
   return { ok: res.ok, status: res.status, data };
 }

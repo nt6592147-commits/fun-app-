@@ -1,13 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { CheckCircle2, Lock, Send } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Lock, RotateCcw, Send } from 'lucide-react';
 import { PublicHeader } from '../components/PublicHeader';
 import { Avatar } from '../components/Avatar';
 import { getPublicProfileByUsername } from '../services/userService';
 import { sendAnonymousMessage } from '../services/messageService';
 import type { PublicProfile } from '../types';
 import { MESSAGE_MAX_LENGTH } from '../utils/moderation';
+import { pickSuccessMessage } from '../utils/successMessages';
 
 export function PublicProfilePage() {
   const { username = '' } = useParams();
@@ -20,6 +20,7 @@ export function PublicProfilePage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [successHeadline, setSuccessHeadline] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -53,6 +54,7 @@ export function PublicProfilePage() {
         honeypot,
       });
       setMessage('');
+      setSuccessHeadline((prev) => pickSuccessMessage(prev));
       setSubmitted(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to send your message right now.');
@@ -65,8 +67,18 @@ export function PublicProfilePage() {
     return (
       <div className="min-h-screen bg-[#FAF9FC] dark:bg-[#0D0B14] flex flex-col">
         <PublicHeader />
-        <main className="flex-1 flex items-center justify-center p-6">
-          <div className="h-9 w-9 rounded-full border-3 border-violet-600 border-t-transparent animate-spin" />
+        <main className="flex-1 flex items-start sm:items-center justify-center px-5 py-8 sm:py-14">
+          <div className="max-w-md w-full rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] overflow-hidden shadow-xs animate-pulse">
+            <div className="bg-violet-600/80 px-6 py-7 flex flex-col items-center">
+              <div className="h-16 w-16 rounded-full bg-white/30" />
+              <div className="mt-4 h-6 w-44 rounded-lg bg-white/30" />
+              <div className="mt-2 h-4 w-52 rounded-lg bg-white/20" />
+            </div>
+            <div className="p-6 sm:p-7 space-y-4">
+              <div className="h-32 w-full rounded-2xl bg-[#F3EFF9] dark:bg-[#1F1A2F]" />
+              <div className="h-14 w-full rounded-2xl bg-violet-200/70 dark:bg-violet-950/50" />
+            </div>
+          </div>
         </main>
       </div>
     );
@@ -130,36 +142,48 @@ export function PublicProfilePage() {
                   </p>
                 </div>
               ) : submitted ? (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.98 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  className="py-6 text-center space-y-5"
-                >
-                  <CheckCircle2 className="h-14 w-14 text-emerald-600 dark:text-emerald-400 mx-auto" />
+                <div className="py-4 text-center space-y-6 animate-hd-pop-in">
+                  <div className="mx-auto h-16 w-16 rounded-full bg-emerald-100 dark:bg-emerald-950/55 flex items-center justify-center">
+                    <CheckCircle2 className="h-9 w-9 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  </div>
                   <div>
-                    <h2 className="font-display text-2xl font-bold">
-                      Your message has been sent!
+                    <h2 className="font-display text-2xl sm:text-[26px] font-bold leading-tight text-balance">
+                      {successHeadline || 'Ooh! Your secret is safe with us.'}
                     </h2>
-                    <p className="mt-2 text-base text-[#5C5570] dark:text-[#A69EC0]">
-                      Your name is never shown.
+                    <p className="mt-2 text-sm sm:text-base text-[#5C5570] dark:text-[#A69EC0]">
+                      Your identity stays completely hidden from @{profile.username}.
                     </p>
                   </div>
-                  <div className="pt-2 space-y-3">
+
+                  {/* Prominent Primary Action: Get My Link */}
+                  <div className="rounded-2xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200/80 dark:border-violet-800/70 p-4 space-y-3">
+                    <p className="text-sm font-semibold text-[#141122] dark:text-[#F4F2FA]">
+                      Get your own anonymous link
+                    </p>
+                    <Link
+                      to="/signup"
+                      className="w-full h-14 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-base font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
+                    >
+                      <span>Get My Link</span>
+                      <ArrowRight className="h-5 w-5" aria-hidden="true" />
+                    </Link>
+                  </div>
+
+                  {/* Secondary Action: Send Another Message */}
+                  <div className="pt-1 space-y-2.5">
+                    <p className="text-sm text-[#5C5570] dark:text-[#A69EC0]">
+                      Want to send another?
+                    </p>
                     <button
                       type="button"
                       onClick={() => setSubmitted(false)}
-                      className="w-full h-14 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-base font-bold transition-colors"
+                      className="w-full h-12 rounded-2xl border border-[#E7E2F2] dark:border-[#2A2440] text-sm font-semibold text-[#141122] dark:text-[#F4F2FA] inline-flex items-center justify-center gap-2 hover:bg-[#F3EFF9] dark:hover:bg-[#1F1A2F] transition-colors"
                     >
-                      Send another message
+                      <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                      <span>Send Another Message</span>
                     </button>
-                    <Link
-                      to="/signup"
-                      className="w-full h-12 rounded-2xl border border-[#E7E2F2] dark:border-[#2A2440] text-sm font-semibold inline-flex items-center justify-center hover:bg-[#F3EFF9] dark:hover:bg-[#1F1A2F] transition-colors"
-                    >
-                      Create your own anonymous link
-                    </Link>
                   </div>
-                </motion.div>
+                </div>
               ) : (
                 <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
                   {/* Invisible honeypot field for bot spam prevention */}

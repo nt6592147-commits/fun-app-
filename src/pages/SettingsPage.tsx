@@ -14,6 +14,7 @@ import {
 import { AppShell } from '../components/AppShell';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+import { NotificationSettingsSection } from '../components/NotificationSettingsSection';
 import { useAuth } from '../contexts/AuthContext';
 import {
   getRecoveryStatus,
@@ -191,6 +192,9 @@ export function SettingsPage() {
             />
           </label>
         </section>
+
+        {/* Push Notifications & Devices */}
+        <NotificationSettingsSection />
 
         {/* Appearance & App */}
         <section className="rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] p-6 space-y-3">

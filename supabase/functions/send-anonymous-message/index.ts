@@ -7,6 +7,7 @@ import {
   sha256Hex,
 } from '../_shared/cors.ts';
 import { moderateMessageInput, validateUsername } from '../_shared/moderation.ts';
+import { dispatchPushNotification } from '../_shared/push.ts';
 
 const ALLOWED_CATEGORIES = new Set(['question', 'compliment', 'confession', 'general']);
 const MAX_RAW_CONTENT_LENGTH = 2000;
@@ -145,6 +146,16 @@ Deno.serve(async (req: Request) => {
 
     if (insertErr || !inserted) {
       return jsonResponse({ error: 'Could not deliver message right now.' }, 500);
+    }
+
+    // Best-effort privacy-safe push notification (never blocks message delivery or exposes sender)
+    try {
+      await dispatchPushNotification(adminClient, {
+        userId: recipient.id,
+        event: 'new_message',
+      });
+    } catch {
+      // Non-blocking
     }
 
     return jsonResponse({ ok: true, id: inserted.id }, 201);
