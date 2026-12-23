@@ -60,10 +60,10 @@ export function DailyDropPage() {
       setNotice(
         res.unlocked?.length
           ? `Checked in! New badge unlocked: ${res.unlocked.join(', ')}`
-          : 'You joined today’s Daily Drop! Streak updated.'
+          : 'You joined today’s Daily Whisper! Streak updated.'
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not submit your Daily Drop entry.');
+      setError(err instanceof Error ? err.message : 'Could not submit your Daily Whisper entry.');
     } finally {
       setBusy(false);
     }
@@ -74,7 +74,7 @@ export function DailyDropPage() {
 
   return (
     <AppShell
-      title="Daily Drop"
+      title="Daily Whisper"
       actions={
         <button
           type="button"
@@ -101,7 +101,7 @@ export function DailyDropPage() {
                 {today?.title || fallbackMeta.title}
               </h2>
               <p className="text-sm sm:text-base text-white/90 leading-relaxed">
-                {today?.description || 'A fresh HushDrop social challenge unlocks every single day.'}
+                {today?.description || 'A fresh Whisper social challenge unlocks every single day.'}
               </p>
             </div>
             <div className="sm:text-right">
@@ -218,7 +218,7 @@ export function DailyDropPage() {
 
       <ShareSheet
         open={shareOpen}
-        username={profile?.username || 'hushdrop'}
+        username={profile?.username || 'whisper'}
         shareUrl={`${window.location.origin}/daily-drop`}
         cardKind="daily_drop"
         headline={today?.title || fallbackMeta.title}

@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Download, ExternalLink, Flag, Loader2, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowLeft, Flag, Loader2, Share2, Sparkles, Trash2 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { ResponseCardPreview } from '../components/ResponseCardPreview';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ReportModal } from '../components/ReportModal';
 import { GuessWhoPanel } from '../components/GuessWhoPanel';
+import { ShareSheet } from '../components/ShareSheet';
+import { useFeatureFlags } from '../contexts/FeatureFlagsContext';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import {
@@ -18,13 +20,14 @@ import { reportMessage } from '../services/reportService';
 import { uploadResponseCardImage } from '../services/userService';
 import type { AnonymousMessage, ProfileThemeId, ReportReason } from '../types';
 import { THEME_LIST } from '../utils/themes';
-import { buildPersonalLink, buildWhatsAppShareUrl, formatFullDate } from '../utils/formatters';
-import { downloadDataUrl, renderResponseCardToDataUrl } from '../utils/responseCard';
+import { buildPersonalLink, formatFullDate } from '../utils/formatters';
+import { renderResponseCardToDataUrl } from '../utils/responseCard';
 
 export function MessageDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const { user, profile, messages } = useAuth();
+  const { isEnabled } = useFeatureFlags();
 
   const cached = messages.find((m) => m.id === id) || null;
   const [message, setMessage] = useState<AnonymousMessage | null>(cached);
@@ -40,6 +43,7 @@ export function MessageDetailPage() {
   const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
+  const [shareOpen, setShareOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -91,6 +95,7 @@ export function MessageDetailPage() {
         displayName: profile.displayName,
         theme: themeId,
         aspect,
+        personalUrl: buildPersonalLink(message.recipientUsername),
       });
       if (cardDataUrl && user) {
         try {
@@ -109,19 +114,9 @@ export function MessageDetailPage() {
     }
   };
 
-  const handleDownloadCard = () => {
+  const handleOpenShare = () => {
     if (!message || !profile) return;
-    const dataUrl = renderResponseCardToDataUrl({
-      question: message.content,
-      response: responseText.trim() || 'Thanks for the message!',
-      username: message.recipientUsername,
-      displayName: profile.displayName,
-      theme: themeId,
-      aspect,
-    });
-    if (dataUrl) {
-      downloadDataUrl(dataUrl, `hushdrop-${message.recipientUsername}-${aspect}.png`);
-    }
+    setShareOpen(true);
   };
 
   const handleDelete = async () => {
@@ -184,7 +179,7 @@ export function MessageDetailPage() {
   if (!message) {
     return (
       <AppShell title="Reply">
-        <div className="max-w-md mx-auto rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] p-10 text-center">
+        <div className="max-w-md mx-auto rounded-3xl bg-white dark:bg-[#141417] border border-[#E5E5EC] dark:border-[#26262C] p-10 text-center">
           <h2 className="font-display text-xl font-bold">Message not found</h2>
           <Link
             to="/inbox"
@@ -197,7 +192,7 @@ export function MessageDetailPage() {
     );
   }
 
-  const shareText = `Anonymous message: "${message.content}"\nMy reply: "${responseText || '...'}"\nSend me one: ${buildPersonalLink(message.recipientUsername)}`;
+  const personalLink = buildPersonalLink(message.recipientUsername);
 
   return (
     <AppShell
@@ -214,7 +209,7 @@ export function MessageDetailPage() {
     >
       <div className="max-w-4xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <section className="lg:col-span-6 space-y-5">
-          <div className="rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] p-6">
+          <div className="rounded-3xl bg-white dark:bg-[#141417] border border-[#E5E5EC] dark:border-[#26262C] p-6">
             <p className="text-sm text-[#5C5570] dark:text-[#A69EC0]">
               {formatFullDate(message.createdAt)}
             </p>
@@ -241,7 +236,7 @@ export function MessageDetailPage() {
             </div>
           </div>
 
-          <GuessWhoPanel messageId={message.id} />
+          {isEnabled('guess_who') && <GuessWhoPanel messageId={message.id} />}
 
           <form
             onSubmit={(e) => void handleSaveReply(e)}
@@ -370,27 +365,17 @@ export function MessageDetailPage() {
             username={message.recipientUsername}
             displayName={profile?.displayName || message.recipientUsername}
             theme={themeId}
+            personalUrl={personalLink}
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={handleDownloadCard}
-              className="h-14 px-5 rounded-2xl bg-[#141122] dark:bg-white text-white dark:text-[#141122] text-base font-bold inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity"
-            >
-              <Download className="h-5 w-5" />
-              <span>Save image</span>
-            </button>
-            <a
-              href={buildWhatsAppShareUrl(shareText)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="h-14 px-5 rounded-2xl border border-[#E7E2F2] dark:border-[#2A2440] bg-white dark:bg-[#161321] text-base font-bold inline-flex items-center justify-center gap-2 hover:bg-[#F3EFF9] dark:hover:bg-[#1F1A2F] transition-colors"
-            >
-              <span>WhatsApp</span>
-              <ExternalLink className="h-5 w-5" />
-            </a>
-          </div>
+          <button
+            type="button"
+            onClick={handleOpenShare}
+            className="w-full h-12 px-5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+          >
+            <Share2 className="h-4 w-4" aria-hidden="true" />
+            <span>Share</span>
+          </button>
         </section>
       </div>
 
@@ -408,6 +393,20 @@ export function MessageDetailPage() {
         open={reportOpen}
         onClose={() => setReportOpen(false)}
         onSubmit={handleReport}
+      />
+
+      <ShareSheet
+        open={shareOpen}
+        username={message.recipientUsername}
+        shareUrl={personalLink}
+        replyCard={{
+          question: message.content,
+          response: responseText.trim() || 'Thanks for dropping by!',
+          displayName: profile?.displayName || message.recipientUsername,
+          aspect,
+          profileTheme: themeId,
+        }}
+        onClose={() => setShareOpen(false)}
       />
     </AppShell>
   );

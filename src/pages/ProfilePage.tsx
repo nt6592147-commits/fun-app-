@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Bell,
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   ExternalLink,
-  Inbox,
   Loader2,
-  MessageCircle,
-  Orbit,
+  Mail,
+  MessageSquareHeart,
   Settings,
+  Share2,
   XCircle,
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
@@ -19,6 +19,8 @@ import { Avatar } from '../components/Avatar';
 import { AchievementsPanel } from '../components/AchievementsPanel';
 import { ShareSheet } from '../components/ShareSheet';
 import { useAuth } from '../contexts/AuthContext';
+import { useFeedbackModal } from '../contexts/FeedbackModalContext';
+import { getEmailStatus } from '../services/authService';
 import {
   claimUsername,
   updateProfileSettings,
@@ -32,14 +34,13 @@ import {
   invalidateUsernameCache,
   type UsernameSuggestionStatus,
 } from '../services/usernameService';
-import type { ProfileThemeId } from '../types';
 import { buildPersonalLink } from '../utils/formatters';
 import { validateUsername } from '../utils/moderation';
-import { THEME_LIST } from '../utils/themes';
 import { normalizeHandle } from '../utils/usernameSuggestions';
 
 export function ProfilePage() {
-  const { user, profile, messages, refreshProfile } = useAuth();
+  const { user, profile, refreshProfile } = useAuth();
+  const { openFeedbackModal } = useFeedbackModal();
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [displayName, setDisplayName] = useState(profile?.displayName || '');
@@ -47,7 +48,6 @@ export function ProfilePage() {
   const [bio, setBio] = useState(profile?.bio || '');
   const [avatarUrl, setAvatarUrl] = useState(profile?.avatarUrl || '');
   const [promptText, setPromptText] = useState(profile?.promptText || 'Send an anonymous message.');
-  const [themeId, setThemeId] = useState<ProfileThemeId>(profile?.theme || 'violet');
 
   const [checking, setChecking] = useState(false);
   const [availability, setAvailability] = useState<{
@@ -60,8 +60,10 @@ export function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [showAchievements, setShowAchievements] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [emailState, setEmailState] = useState<'loading' | 'verified' | 'unverified' | 'missing'>('loading');
 
   useEffect(() => {
     if (!profile) return;
@@ -70,8 +72,25 @@ export function ProfilePage() {
     setBio(profile.bio);
     setAvatarUrl(profile.avatarUrl);
     setPromptText(profile.promptText || 'Send an anonymous message.');
-    setThemeId(profile.theme);
   }, [profile]);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    getEmailStatus()
+      .then((st) => {
+        if (!active) return;
+        if (st.verified) setEmailState('verified');
+        else if (st.email || st.backupEmail) setEmailState('unverified');
+        else setEmailState('missing');
+      })
+      .catch(() => {
+        if (active) setEmailState('missing');
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   useEffect(() => {
     if (!profile) return;
@@ -174,12 +193,12 @@ export function ProfilePage() {
         displayName: displayName.trim() || activeUsername,
         bio,
         avatarUrl,
-        theme: themeId,
+        theme: profile.theme,
         promptText,
         acceptingMessages: profile.acceptingMessages,
       });
       await refreshProfile();
-      setNotice('Your profile has been saved.');
+      setNotice('Profile saved.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save your profile.');
     } finally {
@@ -189,123 +208,114 @@ export function ProfilePage() {
 
   const isUsernameChanged = Boolean(profile && normalizeHandle(username) !== profile.username);
   const blockSave = saving || (isUsernameChanged && (checking || availability?.available === false));
-  const repliedCount = messages.filter((m) => Boolean(m.responseText)).length;
 
   return (
     <AppShell
       title="Profile"
       actions={
-        <div className="flex items-center gap-2">
-          <Link
-            to="/settings#notifications"
-            aria-label="Notification settings"
-            className="h-10 w-10 rounded-xl border border-[#E5DCF7] dark:border-[#28203C] bg-white dark:bg-[#110E1A] flex items-center justify-center text-[#5D5375] dark:text-[#A89DC4] hover:text-violet-600 dark:hover:text-pink-400"
-          >
-            <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
-          </Link>
-          <Link
-            to="/settings"
-            className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl hd-gradient-bg text-white text-sm font-semibold whitespace-nowrap"
-          >
-            <Settings className="h-4 w-4" aria-hidden="true" />
-            <span>Settings</span>
-          </Link>
-        </div>
+        <Link
+          to="/settings"
+          className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[#E5E5EC] dark:border-[#26262C] bg-white dark:bg-[#141417] text-sm font-medium text-[#111113] dark:text-[#F4F4F5] hover:bg-[#F2F2F6] dark:hover:bg-[#1C1C21] transition-colors whitespace-nowrap"
+        >
+          <Settings className="h-4 w-4 text-[#64646F] dark:text-[#9CA3AF]" aria-hidden="true" />
+          <span>Settings</span>
+        </Link>
       }
     >
-      <div className="max-w-2xl mx-auto space-y-6">
-        {/* Identity Header */}
-        <section className="rounded-3xl hd-gradient-bg text-white p-6 sm:p-7">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+      <div className="space-y-5">
+        {/* Identity & Personal Link Card */}
+        <section className="rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] shadow-[0_14px_40px_-24px_rgba(124,58,237,0.24)] p-5 sm:p-6 space-y-5">
+          <div className="flex items-center gap-4">
             <Avatar
               src={avatarUrl}
               name={displayName || profile?.username || 'Me'}
               size="lg"
-              className="ring-4 ring-white/25 shrink-0"
+              className="shrink-0 ring-2 ring-violet-200 dark:ring-violet-500/30"
             />
-            <div className="min-w-0 flex-1 space-y-1">
-              <h2 className="font-display text-2xl font-bold truncate">
+            <div className="min-w-0 flex-1">
+              <h2 className="font-display text-xl font-bold truncate">
                 {displayName || profile?.username || 'Your profile'}
               </h2>
               {profile?.username && (
-                <p className="font-mono text-sm text-white/85">@{profile.username}</p>
+                <p className="font-mono text-sm text-violet-600 dark:text-violet-400 font-semibold">
+                  @{profile.username}
+                </p>
               )}
-              <p className="text-xs text-white/80 pt-1">
-                {bio ? `${messages.length} drops · ${repliedCount} replied` : 'Make your profile yours.'}
-              </p>
+              {emailState !== 'loading' && (
+                <Link
+                  to="/settings"
+                  className={`mt-1.5 inline-flex items-center gap-1 text-xs font-semibold ${
+                    emailState === 'verified'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-sky-600 dark:text-sky-400 hover:underline'
+                  }`}
+                >
+                  {emailState === 'verified' ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Email verified</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{emailState === 'missing' ? 'Link your email' : 'Verify your email'}</span>
+                    </>
+                  )}
+                </Link>
+              )}
             </div>
           </div>
 
           {personalUrl && (
-            <div className="mt-5 space-y-3">
-              <div className="rounded-2xl bg-black/25 backdrop-blur-xs px-4 py-3 flex items-center justify-between gap-2">
-                <span className="font-mono text-xs sm:text-sm truncate">{personalUrl}</span>
-                <div className="flex items-center gap-1.5 shrink-0">
+            <div className="space-y-2.5">
+              <div className="rounded-2xl bg-[#F6F3FC] dark:bg-[#100D19] border border-[#E2DAF0] dark:border-[#2F2847] px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <span className="font-mono text-xs sm:text-sm truncate text-[#151326] dark:text-[#F5F2FB]">
+                  {personalUrl}
+                </span>
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={() => void handleCopy()}
-                    className="h-9 px-3 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="h-8 px-2.5 rounded-xl hover:bg-violet-500/10 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
                   >
-                    {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />}
                     <span>{copied ? 'Copied' : 'Copy'}</span>
                   </button>
                   <Link
                     to={`/${profile?.username}`}
-                    className="h-9 w-9 rounded-xl bg-white/15 hover:bg-white/25 inline-flex items-center justify-center"
+                    className="h-8 w-8 rounded-xl hover:bg-violet-500/10 inline-flex items-center justify-center"
                     aria-label="Open public profile"
                   >
-                    <ExternalLink className="h-3.5 w-3.5" />
+                    <ExternalLink className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
                   </Link>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShareOpen(true)}
-                className="w-full h-12 px-5 rounded-2xl bg-white text-[#120D21] hover:bg-violet-50 text-sm font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap"
+                className="w-full h-11 px-4 rounded-2xl bg-gradient-to-r from-violet-600 to-pink-500 hover:from-violet-500 hover:to-pink-400 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all shadow-sm active:scale-[0.99] whitespace-nowrap"
               >
-                <MessageCircle className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
-                <span>Share to WhatsApp Status</span>
+                <Share2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Share Whisper Link</span>
               </button>
             </div>
           )}
         </section>
 
-        {/* Quick Shortcuts */}
-        <section className="grid grid-cols-2 gap-3">
-          <Link
-            to="/inbox"
-            className="rounded-2xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C] p-4 flex items-center gap-3 hover:border-violet-500/50 transition-colors"
-          >
-            <div className="h-10 w-10 rounded-xl bg-violet-500/12 text-violet-600 dark:text-violet-300 flex items-center justify-center shrink-0">
-              <Inbox className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-bold truncate">Inbox</p>
-              <p className="text-xs text-[#5D5375] dark:text-[#A89DC4] tabular-nums">{messages.length} total</p>
-            </div>
-          </Link>
-          <Link
-            to="/circles"
-            className="rounded-2xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C] p-4 flex items-center gap-3 hover:border-pink-500/50 transition-colors"
-          >
-            <div className="h-10 w-10 rounded-xl bg-pink-500/12 text-pink-600 dark:text-pink-400 flex items-center justify-center shrink-0">
-              <Orbit className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-bold truncate">Circles</p>
-              <p className="text-xs text-[#5D5375] dark:text-[#A89DC4]">Your rooms</p>
-            </div>
-          </Link>
-        </section>
-
-        <AchievementsPanel />
-
         {/* Edit Profile Form */}
         <form
           onSubmit={(e) => void handleSave(e)}
-          className="rounded-3xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C] p-6 sm:p-8 space-y-6"
+          className="rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] p-5 sm:p-6 space-y-5"
         >
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#EFEAF8] dark:border-[#2A2440]">
+            <div>
+              <h3 className="font-display text-base font-bold">Public profile</h3>
+              <p className="text-xs text-[#6F6882] dark:text-[#9890AE]">
+                Customize how friends see your link. Reply card colors are picked per reply.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
             <input
               ref={fileRef}
               type="file"
@@ -317,16 +327,16 @@ export function ProfilePage() {
               type="button"
               disabled={uploading}
               onClick={() => fileRef.current?.click()}
-              className="h-11 px-4 rounded-xl border border-[#E5DCF7] dark:border-[#28203C] text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#F2ECFF] dark:hover:bg-[#191426] transition-colors disabled:opacity-50"
+              className="h-10 px-3.5 rounded-xl border border-[#E5E5EC] dark:border-[#26262C] text-sm font-medium inline-flex items-center gap-2 hover:bg-[#F2F2F6] dark:hover:bg-[#1C1C21] transition-colors disabled:opacity-50"
             >
               <Camera className="h-4 w-4" />
               <span>{uploading ? 'Uploading...' : 'Change photo'}</span>
             </button>
-            <span className="text-xs text-[#5D5375] dark:text-[#A89DC4]">PNG, JPG, or WebP</span>
+            <span className="text-xs text-[#64646F] dark:text-[#9CA3AF]">PNG, JPG, or WebP</span>
           </div>
 
           <label className="block">
-            <span className="text-sm font-semibold">Display name</span>
+            <span className="text-sm font-medium">Display name</span>
             <input
               type="text"
               required
@@ -334,13 +344,13 @@ export function ProfilePage() {
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Your name"
-              className="mt-2 w-full h-12 rounded-2xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-4 text-base focus:border-violet-500 focus:outline-none"
+              className="mt-1.5 w-full h-11 rounded-xl border border-[#E5E5EC] dark:border-[#26262C] bg-[#F8F8FA] dark:bg-[#0C0C0E] px-3.5 text-sm focus:border-violet-500 focus:outline-none"
             />
           </label>
 
           <div>
             <label className="block">
-              <span className="text-sm font-semibold">Username</span>
+              <span className="text-sm font-medium">Username</span>
               <input
                 type="text"
                 required
@@ -353,25 +363,25 @@ export function ProfilePage() {
                   setError('');
                 }}
                 placeholder="Choose a username"
-                className="mt-2 w-full h-12 rounded-2xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-4 text-base focus:border-violet-500 focus:outline-none"
+                className="mt-1.5 w-full h-11 rounded-xl border border-[#E5E5EC] dark:border-[#26262C] bg-[#F8F8FA] dark:bg-[#0C0C0E] px-3.5 text-sm focus:border-violet-500 focus:outline-none"
               />
             </label>
 
             {isUsernameChanged && (
-              <div className="mt-2.5 space-y-2.5">
+              <div className="mt-2.5 space-y-2">
                 {checking ? (
-                  <p className="text-sm text-[#5D5375] dark:text-[#A89DC4] inline-flex items-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                  <p className="text-xs text-[#64646F] dark:text-[#9CA3AF] inline-flex items-center gap-1.5">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     <span>Checking availability...</span>
                   </p>
                 ) : availability?.available ? (
-                  <p className="text-sm font-medium text-emerald-500 inline-flex items-center gap-1.5">
-                    <CheckCircle2 className="h-4 w-4" />
-                    <span>This username is available!</span>
+                  <p className="text-xs font-medium text-emerald-500 inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>This username is available.</span>
                   </p>
                 ) : availability ? (
-                  <p className="text-sm font-medium text-rose-500 inline-flex items-center gap-1.5">
-                    <XCircle className="h-4 w-4 shrink-0" />
+                  <p className="text-xs font-medium text-rose-500 inline-flex items-center gap-1.5">
+                    <XCircle className="h-3.5 w-3.5 shrink-0" />
                     <span>{availability.error || 'That username is already taken.'}</span>
                   </p>
                 ) : null}
@@ -405,49 +415,27 @@ export function ProfilePage() {
           </div>
 
           <label className="block">
-            <span className="text-sm font-semibold">Short bio (optional)</span>
+            <span className="text-sm font-medium">Bio</span>
             <textarea
               rows={2}
               maxLength={200}
               value={bio}
               onChange={(e) => setBio(e.target.value)}
               placeholder="Say hello to your friends"
-              className="mt-2 w-full rounded-2xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-4 py-3 text-base focus:border-violet-500 focus:outline-none resize-none"
+              className="mt-1.5 w-full rounded-xl border border-[#E5E5EC] dark:border-[#26262C] bg-[#F8F8FA] dark:bg-[#0C0C0E] px-3.5 py-2.5 text-sm focus:border-violet-500 focus:outline-none resize-none"
             />
           </label>
 
           <label className="block">
-            <span className="text-sm font-semibold">Message prompt</span>
+            <span className="text-sm font-medium">Message prompt</span>
             <input
               type="text"
               maxLength={140}
               value={promptText}
               onChange={(e) => setPromptText(e.target.value)}
-              className="mt-2 w-full h-12 rounded-2xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-4 text-base focus:border-violet-500 focus:outline-none"
+              className="mt-1.5 w-full h-11 rounded-xl border border-[#E5E5EC] dark:border-[#26262C] bg-[#F8F8FA] dark:bg-[#0C0C0E] px-3.5 text-sm focus:border-violet-500 focus:outline-none"
             />
           </label>
-
-          <div>
-            <span className="text-sm font-semibold">Reply card color</span>
-            <div className="mt-2.5 flex flex-wrap gap-2">
-              {THEME_LIST.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setThemeId(t.id)}
-                  className={`h-10 px-3.5 rounded-xl border text-sm font-medium inline-flex items-center gap-2 transition-colors ${
-                    themeId === t.id
-                      ? 'border-violet-500 bg-violet-500/15 text-violet-700 dark:text-white'
-                      : 'border-[#E5DCF7] dark:border-[#28203C] text-[#5D5375] dark:text-[#A89DC4]'
-                  }`}
-                >
-                  <span className={`h-3 w-3 rounded-full bg-gradient-to-br ${t.gradientClass}`} />
-                  <span>{t.name.split(' ')[0]}</span>
-                  {themeId === t.id && <Check className="h-3.5 w-3.5" />}
-                </button>
-              ))}
-            </div>
-          </div>
 
           {error && <p role="alert" className="text-sm font-medium text-rose-500">{error}</p>}
           {notice && <p className="text-sm font-medium text-emerald-500">{notice}</p>}
@@ -455,11 +443,46 @@ export function ProfilePage() {
           <button
             type="submit"
             disabled={blockSave}
-            className="w-full h-13 rounded-2xl hd-gradient-bg hover:opacity-95 disabled:opacity-55 text-white text-base font-bold transition-opacity"
+            className="w-full h-11 rounded-2xl bg-gradient-to-r from-violet-600 to-pink-500 hover:from-violet-500 hover:to-pink-400 disabled:opacity-55 text-white text-sm font-semibold transition-all shadow-sm"
           >
             {saving ? 'Saving...' : 'Save profile'}
           </button>
         </form>
+
+        {/* Secondary Achievements kept tidy & collapsible */}
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowAchievements((v) => !v)}
+            aria-expanded={showAchievements}
+            className="w-full h-12 px-5 rounded-2xl bg-white dark:bg-[#141417] border border-[#E5E5EC] dark:border-[#26262C] flex items-center justify-between text-sm font-medium hover:bg-[#F2F2F6] dark:hover:bg-[#1C1C21] transition-colors"
+          >
+            <span>Streaks &amp; achievements</span>
+            <ChevronDown
+              className={`h-4 w-4 text-[#64646F] dark:text-[#9CA3AF] transition-transform ${
+                showAchievements ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </button>
+          {showAchievements && (
+            <div className="mt-3">
+              <AchievementsPanel />
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => openFeedbackModal('bug_report')}
+          className="w-full h-12 px-5 rounded-2xl bg-white dark:bg-[#141417] border border-[#E6E3F0] dark:border-[#26262C] flex items-center justify-between text-sm font-medium text-[#151326] dark:text-[#F4F4F5] hover:bg-[#EFECF7] dark:hover:bg-[#1C1C21] transition-colors"
+        >
+          <span className="inline-flex items-center gap-2.5">
+            <MessageSquareHeart className="h-4 w-4 text-pink-600 dark:text-pink-400" aria-hidden="true" />
+            <span>Send feedback</span>
+          </span>
+          <ExternalLink className="h-3.5 w-3.5 text-[#5B5672] dark:text-[#9CA3AF]" aria-hidden="true" />
+        </button>
       </div>
 
       {profile?.username && (

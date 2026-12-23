@@ -53,7 +53,7 @@ test('shouldAutoStartSkipIntro detects ?autostart=1', () => {
 test('all game guides and platform intro slides are complete and free of AI branding', () => {
   const aiPattern = /\bAI\b|Game Master/i;
   assert.equal(PLATFORM_INTRO_SLIDES.length, 6);
-  assert.ok(PLATFORM_INTRO_SLIDES[0].title.includes('Welcome to HushDrop'));
+  assert.ok(PLATFORM_INTRO_SLIDES[0].title.includes('Welcome to Whisper'));
   for (const slide of PLATFORM_INTRO_SLIDES) {
     assert.ok(slide.title.length > 0);
     assert.ok(slide.description.length > 0);

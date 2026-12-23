@@ -280,7 +280,7 @@ export function clampRatingScore(value: unknown): number | null {
 }
 
 // =============================================================================
-// 7. Daily Drop Schedule & Countdown Math
+// 7. Daily Whisper Schedule & Countdown Math
 // =============================================================================
 export const WEEKLY_DAILY_DROPS: Record<
   number,
@@ -340,7 +340,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
   {
     badgeKey: 'first_drop',
     title: 'First Drop',
-    description: 'Complete your first HushDrop challenge.',
+    description: 'Complete your first Whisper challenge.',
     unlockedTheme: 'lavender',
     goal: 1,
     metric: 'totalChallengesCompleted',
@@ -372,7 +372,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
   {
     badgeKey: 'daily_player',
     title: 'Daily Player',
-    description: 'Keep a 3-day Daily Drop streak going.',
+    description: 'Keep a 3-day Daily Whisper streak going.',
     unlockedTheme: 'violet',
     goal: 3,
     metric: 'currentStreak',
@@ -486,20 +486,20 @@ export function getShareCardCopy(kind: ShareCardKind, customSubtitle?: string): 
       };
     case 'daily_drop':
       return {
-        headline: "Today's Daily Drop is live!",
+        headline: "Today's Daily Whisper is live!",
         subtitle: customSubtitle || 'Join today’s challenge before the countdown resets.',
         ctaLabel: 'PLAY TODAY’S DROP',
-        badgeText: 'DAILY DROP',
+        badgeText: 'DAILY WHISPER',
       };
     case 'profile':
     default:
       return {
-        headline: 'Send me something on HushDrop!',
+        headline: 'Send me something on Whisper!',
         subtitle:
           customSubtitle ||
           "Anonymous messages, honest answers and good vibes. Let's see what you've got.",
         ctaLabel: 'SEND MESSAGE',
-        badgeText: 'HushDrop',
+        badgeText: 'Whisper',
       };
   }
 }

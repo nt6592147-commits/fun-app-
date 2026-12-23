@@ -151,13 +151,13 @@ export function DiscoverPage() {
 
         {feed?.migrationRequired && <MigrationNotice />}
 
-        {/* Daily Drop Spotlight */}
+        {/* Daily Whisper Spotlight */}
         {feed?.dailyDrop && tab === 'all' && (
           <Link
             to="/daily-drop"
             className="block rounded-3xl bg-violet-600 text-white p-6 hover:bg-violet-700 transition-colors"
           >
-            <p className="text-xs font-semibold text-white/85">Daily Drop · Today</p>
+            <p className="text-xs font-semibold text-white/85">Daily Whisper · Today</p>
             <h2 className="mt-1 font-display text-2xl font-bold">{feed.dailyDrop.title}</h2>
             <p className="mt-1 text-sm text-white/90">{feed.dailyDrop.promptText}</p>
           </Link>

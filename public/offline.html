@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#07060B" />
+    <title>Offline — Whisper</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background:
+          radial-gradient(640px 420px at 50% 0%, rgba(124, 58, 237, 0.22), transparent 65%),
+          radial-gradient(520px 360px at 90% 100%, rgba(236, 72, 153, 0.14), transparent 65%),
+          #07060b;
+        color: #f6f3ff;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      main {
+        width: 100%;
+        max-width: 400px;
+        border-radius: 28px;
+        background: #110e1a;
+        border: 1px solid #28203c;
+        padding: 36px 28px;
+        text-align: center;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+      }
+      .mark {
+        width: 56px;
+        height: 56px;
+        margin: 0 auto 20px;
+        border-radius: 18px;
+        background: linear-gradient(135deg, #7c3aed 0%, #3b82f6 52%, #ec4899 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 26px;
+        font-weight: 800;
+        color: #ffffff;
+        letter-spacing: -0.02em;
+      }
+      h1 {
+        margin: 0;
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 10px 0 24px;
+        font-size: 15px;
+        line-height: 1.5;
+        color: #a89dc4;
+      }
+      .actions {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      button,
+      a {
+        height: 48px;
+        border-radius: 16px;
+        font-size: 15px;
+        font-weight: 600;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        border: none;
+        transition: opacity 0.15s ease;
+      }
+      button:active,
+      a:active {
+        opacity: 0.85;
+      }
+      .primary {
+        background: linear-gradient(135deg, #7c3aed 0%, #9333ea 52%, #ec4899 100%);
+        color: #ffffff;
+      }
+      .secondary {
+        background: #191426;
+        border: 1px solid #28203c;
+        color: #f6f3ff;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 512 512" width="38" height="38" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M256 108C164.32 108 90 171.63 90 250C90 285.72 105.45 318.35 130.94 343.3C126.06 365.65 115.56 389.29 100.87 407.07C97.29 411.41 100.92 417.9 106.5 417.02C140.13 411.74 174.77 398.31 200.6 381.75C218.22 388.45 236.82 392 256 392C347.68 392 422 328.37 422 250C422 171.63 347.68 108 256 108Z" fill="#FFFFFF"/>
+          <circle cx="196" cy="250" r="22" fill="#7C3AED"/>
+          <path d="M246 213C263.6 224.2 273 236.7 273 250C273 263.3 263.6 275.8 246 287" stroke="#4F46E5" stroke-width="24" stroke-linecap="round"/>
+          <path d="M290 181C318.9 200.3 335 224.4 335 250C335 275.6 318.9 299.7 290 319" stroke="#EC4899" stroke-width="24" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <h1>You&rsquo;re offline</h1>
+      <p>
+        Check your internet connection to load live whispers, Circles, and games on Whisper.
+      </p>
+      <div class="actions">
+        <button type="button" class="primary" onclick="window.location.reload()">Try again</button>
+        <a class="secondary" href="/">Go to Whisper</a>
+      </div>
+    </main>
+  </body>
+</html>

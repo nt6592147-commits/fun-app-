@@ -9,6 +9,8 @@ export type PushEventKind =
   | 'daily_drop'
   | 'achievement'
   | 'circle_invite'
+  | 'circle_invite_accepted'
+  | 'circle_turn'
   | 'circle_update'
   | 'test';
 
@@ -21,6 +23,7 @@ export interface SafePushPayload {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ROOM_CODE_RE = /^[A-Z0-9]{4,12}$/;
 
 /**
  * Converts a URL-safe base64 VAPID public key into the Uint8Array required by
@@ -109,42 +112,45 @@ export function validatePushSubscriptionInput(raw: unknown):
 }
 
 /**
- * Builds privacy-safe, generic Web Push payloads with zero sensitive message content
- * and zero anonymous sender identifiers.
+ * Builds privacy-safe, branded Web Push payloads with zero sensitive message content
+ * and zero anonymous sender identifiers on the lock screen.
  */
 export function buildPushPayload(event: PushEventKind, targetId?: string): SafePushPayload {
-  const safeId = typeof targetId === 'string' && UUID_RE.test(targetId.trim()) ? targetId.trim() : '';
+  const rawTarget = typeof targetId === 'string' ? targetId.trim() : '';
+  const safeUuid = UUID_RE.test(rawTarget) ? rawTarget : '';
+  const normalizedCode = rawTarget.toUpperCase();
+  const safeRoomCode = ROOM_CODE_RE.test(normalizedCode) ? normalizedCode : '';
 
   switch (event) {
     case 'new_message':
       return {
         event,
-        title: 'New anonymous message',
+        title: 'New Whisper! \u{1F440}',
         body: 'Someone just sent you an anonymous message.',
         url: '/inbox',
-        tag: 'hushdrop-new-message',
+        tag: safeUuid ? `hushdrop-new-message-${safeUuid}` : 'hushdrop-new-message',
       };
     case 'reaction':
       return {
         event,
-        title: 'New reaction',
+        title: 'New Reaction \u2728',
         body: 'Someone reacted to your message.',
-        url: safeId ? `/messages/${safeId}` : '/inbox',
-        tag: safeId ? `hushdrop-reaction-${safeId}` : 'hushdrop-reaction',
+        url: safeUuid ? `/messages/${safeUuid}` : '/inbox',
+        tag: safeUuid ? `hushdrop-reaction-${safeUuid}` : 'hushdrop-reaction',
       };
     case 'response':
       return {
         event,
-        title: 'New response',
-        body: 'You have received a new response.',
-        url: safeId ? `/messages/${safeId}` : '/inbox',
-        tag: safeId ? `hushdrop-response-${safeId}` : 'hushdrop-response',
+        title: 'New Reply \u{1F4AC}',
+        body: 'You have received a new reply.',
+        url: safeUuid ? `/messages/${safeUuid}` : '/inbox',
+        tag: safeUuid ? `hushdrop-response-${safeUuid}` : 'hushdrop-response',
       };
     case 'account':
       return {
         event,
-        title: 'Hushdrop account update',
-        body: 'There is an important update to your account.',
+        title: 'Account Alert \u{1F512}',
+        body: 'There is an important security update on your account.',
         url: '/settings',
         tag: 'hushdrop-account-update',
       };
@@ -168,15 +174,15 @@ export function buildPushPayload(event: PushEventKind, targetId?: string): SafeP
       return {
         event,
         title: 'New challenge activity',
-        body: 'Someone just participated in your HushDrop challenge.',
+        body: 'Someone just participated in your Whisper challenge.',
         url: '/games',
         tag: 'hushdrop-challenge',
       };
     case 'daily_drop':
       return {
         event,
-        title: 'Daily Drop is live',
-        body: 'A new daily HushDrop challenge is waiting for you.',
+        title: 'Daily Whisper is live',
+        body: 'A new daily Whisper challenge is waiting for you.',
         url: '/daily-drop',
         tag: 'hushdrop-daily-drop',
       };
@@ -184,32 +190,48 @@ export function buildPushPayload(event: PushEventKind, targetId?: string): SafeP
       return {
         event,
         title: 'Achievement unlocked',
-        body: 'You just earned a new HushDrop badge.',
+        body: 'You just earned a new Whisper badge.',
         url: '/profile',
         tag: 'hushdrop-achievement',
       };
     case 'circle_invite':
       return {
         event,
-        title: 'Circle invite',
-        body: 'A friend invited you to join their HushDrop Circle.',
-        url: '/circles',
-        tag: 'hushdrop-circle-invite',
+        title: 'Game Invitation \u{1F3AE}',
+        body: 'Someone invited you to play Truth or Dare.',
+        url: safeRoomCode ? `/circles/${safeRoomCode}` : '/notifications',
+        tag: safeRoomCode ? `hushdrop-circle-invite-${safeRoomCode}` : 'hushdrop-circle-invite',
+      };
+    case 'circle_invite_accepted':
+      return {
+        event,
+        title: 'Invite Accepted! \u{1F389}',
+        body: 'A friend accepted your Truth or Dare invitation.',
+        url: safeRoomCode ? `/circles/${safeRoomCode}` : '/circles',
+        tag: safeRoomCode ? `hushdrop-circle-accepted-${safeRoomCode}` : 'hushdrop-circle-accepted',
+      };
+    case 'circle_turn':
+      return {
+        event,
+        title: 'Your Turn! \u{1F525}',
+        body: "It's your turn in Truth or Dare.",
+        url: safeRoomCode ? `/circles/${safeRoomCode}` : '/circles',
+        tag: safeRoomCode ? `hushdrop-circle-turn-${safeRoomCode}` : 'hushdrop-circle-turn',
       };
     case 'circle_update':
       return {
         event,
-        title: 'Circle update',
-        body: 'Something chaotic just happened in your HushDrop Circle.',
-        url: '/circles',
-        tag: 'hushdrop-circle-update',
+        title: 'Truth or Dare Update \u{1F3AE}',
+        body: 'Your game room has new activity.',
+        url: safeRoomCode ? `/circles/${safeRoomCode}` : '/circles',
+        tag: safeRoomCode ? `hushdrop-circle-update-${safeRoomCode}` : 'hushdrop-circle-update',
       };
     case 'test':
     default:
       return {
         event: 'test',
-        title: 'Hushdrop notifications are active',
-        body: 'This device will receive alerts when new activity arrives.',
+        title: 'Whisper alerts are on! \u{1F514}',
+        body: 'This device will get notified even when Whisper is closed.',
         url: '/settings#notifications',
         tag: 'hushdrop-test',
       };
@@ -240,9 +262,121 @@ export function detectDeviceLabel(userAgent = ''): string {
 }
 
 /**
- * Detects whether a browser is iOS Safari (where Web Push requires Home Screen install, iOS 16.4+).
+ * Detects whether a browser is iOS Safari/WebKit (where Web Push requires Home Screen install, iOS 16.4+).
  */
 export function isIosSafariWithoutStandalone(userAgent: string, isStandalone: boolean): boolean {
   const isIos = /iphone|ipad|ipod/i.test(userAgent);
   return isIos && !isStandalone;
+}
+
+/**
+ * Checks and records a dedupe key so duplicate retries within windowMs do not fire repeat alerts.
+ */
+export function shouldSuppressDuplicatePush(
+  cache: Map<string, number>,
+  key: string,
+  nowMs: number = Date.now(),
+  windowMs: number = 10_000
+): boolean {
+  for (const [k, ts] of cache.entries()) {
+    if (nowMs - ts >= windowMs) {
+      cache.delete(k);
+    }
+  }
+  const previous = cache.get(key);
+  if (typeof previous === 'number' && nowMs - previous < windowMs) {
+    return true;
+  }
+  cache.set(key, nowMs);
+  return false;
+}
+
+/**
+ * Returns honest, platform-specific instructions when notifications are blocked in browser settings.
+ */
+export function getNotificationSettingsInstructions(userAgent = ''): {
+  platform: string;
+  steps: string[];
+} {
+  const ua = userAgent.toLowerCase();
+  if (/iphone|ipad|ipod/.test(ua)) {
+    return {
+      platform: 'iPhone & iPad',
+      steps: [
+        'Open the iOS Settings app.',
+        'Tap Notifications, then select Whisper.',
+        'Turn on Allow Notifications.',
+      ],
+    };
+  }
+  if (/android/.test(ua)) {
+    return {
+      platform: 'Android',
+      steps: [
+        'Tap the lock or settings icon next to the Whisper address bar (or open Android App Info for Whisper).',
+        'Select Permissions or Site settings → Notifications.',
+        'Switch notifications to Allow, then return here.',
+      ],
+    };
+  }
+  if (ua.includes('safari/') && !ua.includes('chrome/') && !ua.includes('edg/')) {
+    return {
+      platform: 'Safari',
+      steps: [
+        'Open Safari Settings → Websites → Notifications.',
+        'Find Whisper in the list.',
+        'Change its permission from Deny to Allow.',
+      ],
+    };
+  }
+  return {
+    platform: 'Browser settings',
+    steps: [
+      'Click the lock or tune icon on the left side of the address bar.',
+      'Find Notifications and switch it from Block to Allow.',
+      'Reload Whisper to finish connecting this device.',
+    ],
+  };
+}
+
+/**
+ * Determines whether to display the full "Never Miss a Whisper!" onboarding screen
+ * after sign-in without repeating once the user has responded.
+ */
+export function shouldShowNotificationOnboarding(params: {
+  isAuthenticated: boolean;
+  hasUsername: boolean;
+  onboardingSeen: boolean;
+  permission: NotificationPermission | 'unsupported';
+  isThisDeviceSubscribed: boolean;
+  requiresIosInstall: boolean;
+  supported: boolean;
+}): boolean {
+  if (!params.isAuthenticated || !params.hasUsername) return false;
+  if (params.onboardingSeen) return false;
+  if (params.isThisDeviceSubscribed) return false;
+  if (params.permission === 'granted' || params.permission === 'denied') return false;
+  // Show for default permission on supported browsers, OR iOS non-standalone / unsupported devices once so users understand clearly
+  return params.permission === 'default' || params.requiresIosInstall || !params.supported;
+}
+
+/**
+ * Determines whether to display the compact setup banner on Home for existing users
+ * who have not yet enabled notifications on this device.
+ */
+export function shouldShowNotificationBanner(params: {
+  isAuthenticated: boolean;
+  onboardingOpen: boolean;
+  bannerDismissedThisSession: boolean;
+  isThisDeviceSubscribed: boolean;
+  permission: NotificationPermission | 'unsupported';
+  supported: boolean;
+  requiresIosInstall: boolean;
+}): boolean {
+  if (!params.isAuthenticated) return false;
+  if (params.onboardingOpen) return false;
+  if (params.bannerDismissedThisSession) return false;
+  if (params.isThisDeviceSubscribed) return false;
+  if (params.permission === 'denied') return false;
+  return params.supported || params.requiresIosInstall;
 }

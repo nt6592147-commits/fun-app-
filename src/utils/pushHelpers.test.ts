@@ -4,9 +4,13 @@ import * as webpush from 'web-push';
 import {
   buildPushPayload,
   detectDeviceLabel,
+  getNotificationSettingsInstructions,
   isIosSafariWithoutStandalone,
   isValidPushEndpoint,
   resolveSafeDestination,
+  shouldShowNotificationBanner,
+  shouldShowNotificationOnboarding,
+  shouldSuppressDuplicatePush,
   urlBase64ToUint8Array,
   validatePushSubscriptionInput,
 } from './pushHelpers.ts';
@@ -18,9 +22,10 @@ test('urlBase64ToUint8Array decodes a real VAPID public key to 65-byte uncompres
   assert.equal(decoded[0], 0x04);
 });
 
-test('resolveSafeDestination allows relative app paths and blocks open redirects', () => {
+test('resolveSafeDestination allows relative app paths including query/hash and blocks open redirects', () => {
   assert.equal(resolveSafeDestination('/inbox'), '/inbox');
   assert.equal(resolveSafeDestination('/messages/123e4567-e89b-12d3-a456-426614174000'), '/messages/123e4567-e89b-12d3-a456-426614174000');
+  assert.equal(resolveSafeDestination('/circles/AB12CD?t=token_123'), '/circles/AB12CD?t=token_123');
   assert.equal(resolveSafeDestination('/settings#notifications'), '/settings#notifications');
   assert.equal(resolveSafeDestination('https://evil.example/phish'), '/inbox');
   assert.equal(resolveSafeDestination('//evil.example'), '/inbox');
@@ -63,30 +68,149 @@ test('validatePushSubscriptionInput accepts valid subscriptions and rejects malf
   assert.equal(badKey.ok, false);
 });
 
-test('buildPushPayload returns generic privacy-safe copy and valid destinations', () => {
-  const msg = buildPushPayload('new_message');
-  assert.equal(msg.title, 'New anonymous message');
+test('buildPushPayload returns branded privacy-safe copy and exact deep links', () => {
+  const uuid = '123e4567-e89b-12d3-a456-426614174000';
+  const msg = buildPushPayload('new_message', uuid);
+  assert.equal(msg.title, 'New Whisper! \u{1F440}');
   assert.equal(msg.body, 'Someone just sent you an anonymous message.');
   assert.equal(msg.url, '/inbox');
+  assert.equal(msg.tag, `hushdrop-new-message-${uuid}`);
 
-  const uuid = '123e4567-e89b-12d3-a456-426614174000';
   const react = buildPushPayload('reaction', uuid);
-  assert.equal(react.title, 'New reaction');
-  assert.equal(react.body, 'Someone reacted to your message.');
+  assert.equal(react.title, 'New Reaction \u2728');
   assert.equal(react.url, `/messages/${uuid}`);
 
   const invalidIdReact = buildPushPayload('reaction', '../../admin');
   assert.equal(invalidIdReact.url, '/inbox');
 
   const resp = buildPushPayload('response', uuid);
-  assert.equal(resp.title, 'New response');
-  assert.equal(resp.body, 'You have received a new response.');
+  assert.equal(resp.title, 'New Reply \u{1F4AC}');
+  assert.equal(resp.body, 'You have received a new reply.');
   assert.equal(resp.url, `/messages/${uuid}`);
 
+  const invite = buildPushPayload('circle_invite', 'ab7k9m');
+  assert.equal(invite.title, 'Game Invitation \u{1F3AE}');
+  assert.equal(invite.body, 'Someone invited you to play Truth or Dare.');
+  assert.equal(invite.url, '/circles/AB7K9M');
+
+  const accepted = buildPushPayload('circle_invite_accepted', 'AB7K9M');
+  assert.equal(accepted.title, 'Invite Accepted! \u{1F389}');
+  assert.equal(accepted.url, '/circles/AB7K9M');
+
+  const turn = buildPushPayload('circle_turn', 'AB7K9M');
+  assert.equal(turn.title, 'Your Turn! \u{1F525}');
+  assert.equal(turn.url, '/circles/AB7K9M');
+
+  const badCode = buildPushPayload('circle_invite', '../../evil');
+  assert.equal(badCode.url, '/notifications');
+
   const acct = buildPushPayload('account');
-  assert.equal(acct.title, 'Hushdrop account update');
-  assert.equal(acct.body, 'There is an important update to your account.');
+  assert.equal(acct.title, 'Account Alert \u{1F512}');
   assert.equal(acct.url, '/settings');
+});
+
+test('shouldSuppressDuplicatePush collapses retries within window and expires cleanly', () => {
+  const cache = new Map<string, number>();
+  assert.equal(shouldSuppressDuplicatePush(cache, 'u1:new_message:t1', 1000, 10_000), false);
+  assert.equal(shouldSuppressDuplicatePush(cache, 'u1:new_message:t1', 4000, 10_000), true);
+  assert.equal(shouldSuppressDuplicatePush(cache, 'u1:new_message:t2', 5000, 10_000), false);
+  assert.equal(shouldSuppressDuplicatePush(cache, 'u1:new_message:t1', 11_500, 10_000), false);
+});
+
+test('getNotificationSettingsInstructions gives platform-specific steps', () => {
+  assert.equal(getNotificationSettingsInstructions('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)').platform, 'iPhone & iPad');
+  assert.equal(getNotificationSettingsInstructions('Mozilla/5.0 (Linux; Android 14; Pixel 8)').platform, 'Android');
+  assert.equal(getNotificationSettingsInstructions('Mozilla/5.0 (Macintosh; Intel Mac OS X) Safari/605.1.15').platform, 'Safari');
+  assert.equal(getNotificationSettingsInstructions('Mozilla/5.0 (Windows NT 10.0) Chrome/128.0.0.0').platform, 'Browser settings');
+});
+
+test('shouldShowNotificationOnboarding and shouldShowNotificationBanner respect user decisions', () => {
+  assert.equal(
+    shouldShowNotificationOnboarding({
+      isAuthenticated: true,
+      hasUsername: true,
+      onboardingSeen: false,
+      permission: 'default',
+      isThisDeviceSubscribed: false,
+      requiresIosInstall: false,
+      supported: true,
+    }),
+    true
+  );
+  // Never repeat after seen, granted, denied, or subscribed
+  assert.equal(
+    shouldShowNotificationOnboarding({
+      isAuthenticated: true,
+      hasUsername: true,
+      onboardingSeen: true,
+      permission: 'default',
+      isThisDeviceSubscribed: false,
+      requiresIosInstall: false,
+      supported: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowNotificationOnboarding({
+      isAuthenticated: true,
+      hasUsername: true,
+      onboardingSeen: false,
+      permission: 'denied',
+      isThisDeviceSubscribed: false,
+      requiresIosInstall: false,
+      supported: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowNotificationOnboarding({
+      isAuthenticated: true,
+      hasUsername: true,
+      onboardingSeen: false,
+      permission: 'granted',
+      isThisDeviceSubscribed: false,
+      requiresIosInstall: false,
+      supported: true,
+    }),
+    false
+  );
+  // Existing-user banner shows after onboarding seen if not yet subscribed, never when denied or dismissed
+  assert.equal(
+    shouldShowNotificationBanner({
+      isAuthenticated: true,
+      onboardingOpen: false,
+      bannerDismissedThisSession: false,
+      isThisDeviceSubscribed: false,
+      permission: 'default',
+      supported: true,
+      requiresIosInstall: false,
+    }),
+    true
+  );
+  assert.equal(
+    shouldShowNotificationBanner({
+      isAuthenticated: true,
+      onboardingOpen: false,
+      bannerDismissedThisSession: false,
+      isThisDeviceSubscribed: false,
+      permission: 'denied',
+      supported: true,
+      requiresIosInstall: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowNotificationBanner({
+      isAuthenticated: true,
+      onboardingOpen: false,
+      bannerDismissedThisSession: true,
+      isThisDeviceSubscribed: false,
+      permission: 'default',
+      supported: true,
+      requiresIosInstall: false,
+    }),
+    false
+  );
 });
 
 test('detectDeviceLabel and isIosSafariWithoutStandalone return clean browser labels', () => {

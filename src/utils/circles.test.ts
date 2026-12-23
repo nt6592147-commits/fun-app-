@@ -221,18 +221,63 @@ test('pickSpinTargetIndexExcludingSpinner never selects the current spinner for 
 });
 
 test('canMemberChooseChallenge and canMemberCompleteOrSkip enforce strict selected-player ownership', async () => {
-  const { canMemberChooseChallenge, canMemberCompleteOrSkip } = await import('./circles.ts');
+  const {
+    canMemberAskQuestion,
+    canMemberChooseChallenge,
+    canMemberCompleteOrSkip,
+    getRoundStage,
+  } = await import('./circles.ts');
   const players = makeTestMembers();
   const [host, ben, cara, dan] = players;
-  const awaitingRound = { status: 'awaiting_choice' as const, selectedMemberId: 'p2' };
-  const activeRound = { status: 'active_challenge' as const, selectedMemberId: 'p2' };
+  const awaitingRound = {
+    status: 'awaiting_choice' as const,
+    selectedMemberId: 'p2',
+    secondaryMemberId: 'p1',
+    choice: null,
+    challengeId: null,
+  };
+  const chosenRound = {
+    status: 'awaiting_choice' as const,
+    selectedMemberId: 'p2',
+    secondaryMemberId: 'p1',
+    choice: 'truth' as const,
+    challengeId: null,
+  };
+  const activeRound = {
+    status: 'active_challenge' as const,
+    selectedMemberId: 'p2',
+    secondaryMemberId: 'p1',
+    choice: 'truth' as const,
+    challengeId: 'ch1',
+  };
 
-  // Only Cara (selected) may choose while she is active — even host cannot override
+  assert.equal(getRoundStage(null), 'none');
+  assert.equal(getRoundStage(awaitingRound), 'awaiting_selection');
+  assert.equal(getRoundStage(chosenRound), 'awaiting_question');
+  assert.equal(getRoundStage(activeRound), 'active_challenge');
+  assert.equal(getRoundStage({ status: 'completed', choice: 'truth', challengeId: 'ch1' }), 'finished');
+
+  // Only Cara (selected) may choose while choice is null — even host cannot override
   assert.equal(canMemberChooseChallenge(cara, awaitingRound, players), true);
   assert.equal(canMemberChooseChallenge(host, awaitingRound, players), false);
   assert.equal(canMemberChooseChallenge(ben, awaitingRound, players), false);
   assert.equal(canMemberChooseChallenge(dan, awaitingRound, players), false);
+  assert.equal(canMemberChooseChallenge(cara, chosenRound, players), false);
   assert.equal(canMemberChooseChallenge(cara, activeRound, players), false);
+
+  // Once Cara chooses Truth, ONLY Ben (questioner / spinner) may ask the question
+  assert.equal(canMemberAskQuestion(ben, chosenRound, players), true);
+  assert.equal(canMemberAskQuestion(cara, chosenRound, players), false);
+  assert.equal(canMemberAskQuestion(host, chosenRound, players), false);
+  assert.equal(canMemberAskQuestion(dan, chosenRound, players), false);
+  assert.equal(canMemberAskQuestion(ben, awaitingRound, players), false);
+  assert.equal(canMemberAskQuestion(ben, activeRound, players), false);
+
+  // Host fallback for asking ONLY when questioner left
+  const withoutBen = players.filter((p) => p.id !== 'p1');
+  assert.equal(canMemberAskQuestion(host, chosenRound, withoutBen), true);
+  assert.equal(canMemberAskQuestion(cara, chosenRound, withoutBen), false);
+  assert.equal(canMemberAskQuestion(dan, chosenRound, withoutBen), false);
 
   // Only Cara (selected) may complete or skip while she is active
   assert.equal(canMemberCompleteOrSkip(cara, activeRound, players), true);
@@ -280,4 +325,150 @@ test('getNextSpinnerAfterDeparture picks host or lowest remaining seat when some
   assert.equal(getNextSpinnerAfterDeparture(players, 'p2')?.id, 'p0');
   assert.equal(getNextSpinnerAfterDeparture(players, 'p0')?.id, 'p1');
 });
+
+test('validateCircleChatMessage allows short casual chat and blocks empty, overly long, or unsafe messages', async () => {
+  const { CIRCLE_CHAT_MAX_LENGTH, validateCircleChatMessage } = await import('./circles.ts');
+  assert.deepEqual(validateCircleChatMessage('  lol  '), { ok: true, text: 'lol' });
+  assert.deepEqual(validateCircleChatMessage('no   way!!'), { ok: true, text: 'no way!!' });
+  assert.deepEqual(validateCircleChatMessage('hi'), { ok: true, text: 'hi' });
+  assert.equal(validateCircleChatMessage('   ').ok, false);
+  assert.equal(validateCircleChatMessage('a'.repeat(CIRCLE_CHAT_MAX_LENGTH + 1)).ok, false);
+});
+
+test('resolveRoomExitReason removes players when room is deleted, ended, or player is kicked', async () => {
+  const { getRoomExitNotice, resolveRoomExitReason } = await import('./circles.ts');
+
+  // Non-members viewing join gate are never auto-redirected
+  assert.equal(
+    resolveRoomExitReason({ wasMember: false, wasHost: false, isRoomDeleted: true }),
+    null
+  );
+  // Active player gets removed when room is deleted
+  assert.equal(
+    resolveRoomExitReason({ wasMember: true, wasHost: false, isRoomDeleted: true }),
+    'deleted'
+  );
+  // Host gets removed if another tab deletes the room
+  assert.equal(
+    resolveRoomExitReason({ wasMember: true, wasHost: true, isRoomDeleted: true }),
+    'deleted'
+  );
+  // Active player gets removed when host ends the game
+  assert.equal(
+    resolveRoomExitReason({ wasMember: true, wasHost: false, nextStatus: 'ended', nextMeExists: false }),
+    'ended'
+  );
+  // Host stays on the ended summary screen to review stats or delete the room
+  assert.equal(
+    resolveRoomExitReason({ wasMember: true, wasHost: true, nextStatus: 'ended', nextMeExists: true }),
+    null
+  );
+  // Active player gets removed if individually removed by the host
+  assert.equal(
+    resolveRoomExitReason({ wasMember: true, wasHost: false, nextStatus: 'playing', nextMeExists: false }),
+    'removed'
+  );
+  // Healthy active player stays in the room
+  assert.equal(
+    resolveRoomExitReason({ wasMember: true, wasHost: false, nextStatus: 'playing', nextMeExists: true }),
+    null
+  );
+
+  assert.match(getRoomExitNotice('deleted'), /deleted/i);
+  assert.match(getRoomExitNotice('ended'), /ended/i);
+  assert.match(getRoomExitNotice('removed'), /removed/i);
+});
+
+test('applyTypingEvent, pruneExpiredTypers, removeTypingUser, and formatTypingLabel handle real-time typing cleanly', async () => {
+  const {
+    applyTypingEvent,
+    CIRCLE_TYPING_TTL_MS,
+    formatTypingLabel,
+    pruneExpiredTypers,
+    removeTypingUser,
+  } = await import('./circles.ts');
+
+  const t0 = 10_000;
+  // Ignores self
+  let list = applyTypingEvent([], { memberId: 'me', displayName: 'Maya', typing: true }, 'me', t0);
+  assert.equal(list.length, 0);
+
+  // Adds remote typer & refreshes idempotently
+  list = applyTypingEvent(list, { memberId: 'p2', displayName: 'Jordan', avatarEmoji: '🔥', typing: true }, 'me', t0);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].expiresAt, t0 + CIRCLE_TYPING_TTL_MS);
+
+  list = applyTypingEvent(list, { memberId: 'p2', displayName: 'Jordan', avatarEmoji: '🔥', typing: true }, 'me', t0 + 1000);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].expiresAt, t0 + 1000 + CIRCLE_TYPING_TTL_MS);
+  assert.equal(formatTypingLabel(list), 'Jordan is typing...');
+
+  // Second typer
+  list = applyTypingEvent(list, { memberId: 'p3', displayName: 'Tobi', typing: true }, 'me', t0 + 1200);
+  assert.equal(formatTypingLabel(list), 'Jordan and Tobi are typing...');
+
+  // Third and fourth typers
+  list = applyTypingEvent(list, { memberId: 'p4', displayName: 'Ava', typing: true }, 'me', t0 + 1300);
+  assert.equal(formatTypingLabel(list), 'Jordan, Tobi and 1 other are typing...');
+  list = applyTypingEvent(list, { memberId: 'p5', displayName: 'Leo', typing: true }, 'me', t0 + 1400);
+  assert.equal(formatTypingLabel(list), 'Jordan, Tobi and 2 others are typing...');
+
+  // Stop event removes only that member
+  list = applyTypingEvent(list, { memberId: 'p3', displayName: 'Tobi', typing: false }, 'me', t0 + 1500);
+  assert.equal(list.some((u) => u.memberId === 'p3'), false);
+
+  // removeTypingUser clears a member immediately when their message arrives
+  list = removeTypingUser(list, 'p4', t0 + 1500);
+  assert.equal(list.some((u) => u.memberId === 'p4'), false);
+
+  // Expiry pruning removes stale entries
+  assert.equal(pruneExpiredTypers(list, t0 + 1000 + CIRCLE_TYPING_TTL_MS).some((u) => u.memberId === 'p2'), false);
+  assert.equal(formatTypingLabel([]), '');
+});
+
+test('chat reaction helpers normalize, toggle, deduplicate, and summarize emojis cleanly', async () => {
+  const {
+    isAllowedChatReaction,
+    normalizeChatReactions,
+    summarizeChatReactions,
+    toggleChatReaction,
+  } = await import('./circles.ts');
+
+  assert.equal(isAllowedChatReaction('🔥'), true);
+  assert.equal(isAllowedChatReaction('❤️'), true);
+  assert.equal(isAllowedChatReaction('😂'), true);
+  assert.equal(isAllowedChatReaction('💣'), false);
+
+  // Filters disallowed emojis & deduplicates member IDs
+  const normalized = normalizeChatReactions({
+    '😂': ['m-1', 'm-1', '  ', 123],
+    '🔥': ['m-2'],
+    '💣': ['m-3'],
+  });
+  assert.deepEqual(normalized, { '🔥': ['m-2'], '😂': ['m-1'] });
+
+  // Toggle adds then removes cleanly
+  let next = toggleChatReaction(normalized, '🔥', 'm-1');
+  assert.deepEqual(next['🔥'], ['m-2', 'm-1']);
+
+  // Disallowed emoji is a safe no-op
+  assert.deepEqual(toggleChatReaction(next, '💣', 'm-1'), next);
+
+  // Summarize respects canonical order and reactedByMe flag
+  assert.deepEqual(summarizeChatReactions(next, 'm-1'), [
+    { emoji: '🔥', count: 2, reactedByMe: true },
+    { emoji: '😂', count: 1, reactedByMe: true },
+  ]);
+  assert.deepEqual(summarizeChatReactions(next, 'm-2'), [
+    { emoji: '🔥', count: 2, reactedByMe: true },
+    { emoji: '😂', count: 1, reactedByMe: false },
+  ]);
+
+  // Removing last reaction deletes empty emoji key
+  next = toggleChatReaction(next, '😂', 'm-1');
+  assert.equal('😂' in next, false);
+  next = toggleChatReaction(next, '🔥', 'm-1');
+  assert.deepEqual(next['🔥'], ['m-2']);
+});
+
 

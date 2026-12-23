@@ -2,7 +2,10 @@ import crypto from 'crypto';
 import type { Express, Request, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  buildCircleInviteUrl,
+  buildDefaultRoomName,
   BUILTIN_FALLBACK_CHALLENGES,
+  canMemberAskQuestion,
   canMemberChooseChallenge,
   canMemberCompleteOrSkip,
   CIRCLE_REACTION_EMOJIS,
@@ -10,20 +13,27 @@ import {
   getActiveSeatedPlayers,
   getNextSpinnerAfterDeparture,
   getRequiredPlayersForMode,
+  isAllowedChatReaction,
+  isChallengeTextSafe,
   isDuplicateAnswer,
+  normalizeChatReactions,
   normalizeRoomCode,
   pickNextHostCandidate,
   pickSpinTargetIndexExcludingSpinner,
   resolveCurrentSpinner,
   SPECIAL_EVENT_META,
+  toggleChatReaction,
   validateCircleCapacity,
+  validateCircleChatMessage,
   type StructuredChallengeCandidate,
 } from '../src/utils/circles.ts';
 import type {
   CircleChallenge,
   CircleChallengeType,
+  CircleChatMessage,
   CircleGameMode,
   CircleIntensity,
+  CircleInviteItem,
   CircleMember,
   CircleRoom,
   CircleRound,
@@ -33,6 +43,7 @@ import type {
 } from '../src/types/circles.ts';
 import type { PushEventKind } from '../src/utils/pushHelpers.ts';
 import { generateReplySuggestions, generateSafeCircleChallenge } from './aiGameMaster.ts';
+import { resolveAppBaseUrl, sendCircleInviteEmail } from './emailService.ts';
 
 interface CirclesRouteDeps {
   supabaseAdmin: SupabaseClient | null;
@@ -163,6 +174,7 @@ function mapCircleRow(row: Record<string, unknown>, activeCount?: number): Circl
       ? (row.active_event as CircleSpecialEvent)
       : null,
     saved: Boolean(row.saved),
+    inviteToken: row.invite_token ? String(row.invite_token) : null,
     activeCount,
     createdAt: String(row.created_at || ''),
     updatedAt: String(row.updated_at || ''),
@@ -297,7 +309,7 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
       throw new Error('Supabase not configured');
     }
     const circleId = String(circleRow.id);
-    const [membersRes, roundsRes, eventsRes, reactionsRes, historyRes] = await Promise.all([
+    const [membersRes, roundsRes, eventsRes, chatRes, reactionsRes, historyRes] = await Promise.all([
       supabaseAdmin
         .from('circle_members')
         .select('*')
@@ -314,8 +326,16 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
         .from('circle_events')
         .select('id, event_kind, actor_name, summary, created_at')
         .eq('circle_id', circleId)
+        .neq('event_kind', 'chat_message')
         .order('created_at', { ascending: false })
         .limit(20),
+      supabaseAdmin
+        .from('circle_events')
+        .select('id, actor_name, summary, payload, created_at')
+        .eq('circle_id', circleId)
+        .eq('event_kind', 'chat_message')
+        .order('created_at', { ascending: false })
+        .limit(60),
       supabaseAdmin
         .from('circle_reactions')
         .select('id, round_id, member_id, emoji, created_at')
@@ -385,10 +405,27 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
       events: (eventsRes.data || []).map((ev) => ({
         id: String(ev.id),
         eventKind: String(ev.event_kind),
-        actorName: String(ev.actor_name || 'HushDrop'),
+        actorName: String(ev.actor_name || 'Whisper'),
         summary: String(ev.summary || ''),
         createdAt: String(ev.created_at || ''),
       })),
+      chatMessages: (chatRes.data || [])
+        .slice()
+        .reverse()
+        .map((row): CircleChatMessage => {
+          const payload = (row.payload && typeof row.payload === 'object'
+            ? (row.payload as Record<string, unknown>)
+            : {}) as Record<string, unknown>;
+          return {
+            id: String(row.id),
+            memberId: typeof payload.memberId === 'string' ? payload.memberId : null,
+            authorName: String(row.actor_name || 'Player'),
+            avatarEmoji: typeof payload.avatarEmoji === 'string' ? payload.avatarEmoji : '💬',
+            text: String(row.summary || ''),
+            createdAt: String(row.created_at || ''),
+            reactions: normalizeChatReactions(payload.reactions),
+          };
+        }),
       reactions: (reactionsRes.data || []).map((rx) => ({
         id: String(rx.id),
         roundId: rx.round_id ? String(rx.round_id) : null,
@@ -641,12 +678,16 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
       return;
     }
 
+    const { data: hostProfile } = await supabaseAdmin
+      .from('profiles')
+      .select('username, display_name, avatar_url')
+      .eq('id', auth.userId)
+      .maybeSingle();
+
+    const hostDisplayName = String(hostProfile?.display_name || hostProfile?.username || 'Host').slice(0, 32);
     const body = req.body as Record<string, unknown> | undefined;
-    const name = cleanText(body?.name, 60);
-    if (name.length < 2) {
-      res.status(400).json({ error: 'Give your Circle a name (at least 2 characters).' });
-      return;
-    }
+    const providedName = cleanText(body?.name, 60);
+    const name = providedName.length >= 2 ? providedName : buildDefaultRoomName(hostDisplayName);
     const cap = validateCircleCapacity(Number(body?.minPlayers ?? 2), Number(body?.maxPlayers ?? 8));
     if (!cap.ok) {
       res.status(400).json({ error: cap.error });
@@ -669,39 +710,44 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
     const maxRounds = Math.min(50, Math.max(1, Math.floor(Number(body?.maxRounds ?? 10))));
     const turnDurationSec = Math.min(300, Math.max(15, Math.floor(Number(body?.turnDurationSec ?? 60))));
 
-    const { data: hostProfile } = await supabaseAdmin
-      .from('profiles')
-      .select('username, display_name, avatar_url')
-      .eq('id', auth.userId)
-      .maybeSingle();
-
     const roomCode = generateRoomCode();
-    const { data: created, error: createErr } = await supabaseAdmin
+    const inviteToken = crypto.randomBytes(12).toString('base64url');
+    const insertPayload: Record<string, unknown> = {
+      room_code: roomCode,
+      name,
+      description,
+      theme,
+      avatar_emoji: avatarEmoji,
+      host_id: auth.userId,
+      is_public: isPublic,
+      has_password: hasPassword,
+      password_hash: passwordHash,
+      min_players: cap.minPlayers,
+      max_players: cap.maxPlayers,
+      allow_late_join: body?.allowLateJoin !== false,
+      allow_spectators: Boolean(body?.allowSpectators),
+      require_approval: Boolean(body?.requireApproval),
+      max_rounds: maxRounds,
+      turn_duration_sec: turnDurationSec,
+      intensity,
+      game_mode: gameMode,
+      ai_enabled: body?.aiEnabled !== false,
+      status: 'lobby',
+      invite_token: inviteToken,
+    };
+    let { data: created, error: createErr } = await supabaseAdmin
       .from('circles')
-      .insert({
-        room_code: roomCode,
-        name,
-        description,
-        theme,
-        avatar_emoji: avatarEmoji,
-        host_id: auth.userId,
-        is_public: isPublic,
-        has_password: hasPassword,
-        password_hash: passwordHash,
-        min_players: cap.minPlayers,
-        max_players: cap.maxPlayers,
-        allow_late_join: body?.allowLateJoin !== false,
-        allow_spectators: Boolean(body?.allowSpectators),
-        require_approval: Boolean(body?.requireApproval),
-        max_rounds: maxRounds,
-        turn_duration_sec: turnDurationSec,
-        intensity,
-        game_mode: gameMode,
-        ai_enabled: body?.aiEnabled !== false,
-        status: 'lobby',
-      })
+      .insert(insertPayload)
       .select('*')
       .single();
+
+    // Backward compatibility if migration 0010 (invite_token column) has not been applied yet
+    if (createErr && /invite_token/i.test(String(createErr.message || ''))) {
+      delete insertPayload.invite_token;
+      const retry = await supabaseAdmin.from('circles').insert(insertPayload).select('*').single();
+      created = retry.data;
+      createErr = retry.error;
+    }
 
     if (createErr || !created) {
       if (isMissingTableError(createErr)) {
@@ -712,7 +758,6 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
       return;
     }
 
-    const hostDisplayName = String(hostProfile?.display_name || hostProfile?.username || 'Host').slice(0, 32);
     const { data: memberRow, error: memberErr } = await supabaseAdmin
       .from('circle_members')
       .insert({
@@ -743,6 +788,424 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
     await logEvent(String(created.id), 'circle_created', hostDisplayName, `${hostDisplayName} opened the Circle.`);
     const snapshot = await loadSnapshot(created as Record<string, unknown>, mapMemberRow(memberRow));
     res.status(201).json(snapshot);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Search Registered Users by Username (safe public fields only — NO emails!)
+  // ---------------------------------------------------------------------------
+  app.get('/api/users/search', async (req: Request, res: Response) => {
+    const auth = await verifyAuthenticatedCaller(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin) {
+      res.status(503).json({ error: 'Player search is not ready yet.' });
+      return;
+    }
+    const rate = await enforceRateLimit(hashBucket('user-search', auth.userId), 30, 60);
+    if (!rate.ok) {
+      sendRateLimitResponse(res, rate);
+      return;
+    }
+    const raw = typeof req.query.q === 'string' ? req.query.q : '';
+    const cleaned = raw.trim().toLowerCase().replace(/^@+/, '').replace(/[^a-z0-9_]/g, '');
+    if (cleaned.length < 2) {
+      res.json({ users: [] });
+      return;
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from('public_profiles')
+      .select('owner_id, username, display_name, avatar_url, is_suspended')
+      .ilike('username', `${cleaned}%`)
+      .eq('is_suspended', false)
+      .limit(15);
+
+    if (error) {
+      res.status(500).json({ error: 'Could not search players right now.' });
+      return;
+    }
+
+    const users = (data || [])
+      .filter((row) => String(row.owner_id) !== auth.userId)
+      .slice(0, 12)
+      .map((row) => ({
+        username: String(row.username || ''),
+        displayName: String(row.display_name || row.username || 'Player'),
+        avatarUrl: String(row.avatar_url || ''),
+      }));
+
+    res.json({ users });
+  });
+
+  // ---------------------------------------------------------------------------
+  // List Caller's Pending Truth or Dare Invitations (must be before /:code!)
+  // ---------------------------------------------------------------------------
+  app.get('/api/circles/invites/mine', async (req: Request, res: Response) => {
+    const auth = await verifyAuthenticatedCaller(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin) {
+      res.json({ invites: [] });
+      return;
+    }
+
+    const { data: rows, error } = await supabaseAdmin
+      .from('circle_invitations')
+      .select('id, circle_id, inviter_id, status, created_at, expires_at')
+      .eq('invitee_id', auth.userId)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: false })
+      .limit(20);
+
+    if (error) {
+      if (isMissingTableError(error)) {
+        res.json({ invites: [] });
+        return;
+      }
+      res.status(500).json({ error: 'Could not load invitations right now.' });
+      return;
+    }
+
+    const nowMs = Date.now();
+    const activeRows = (rows || []).filter((r) => {
+      if (!r.expires_at) return true;
+      const exp = Date.parse(String(r.expires_at));
+      return Number.isNaN(exp) || exp > nowMs;
+    });
+    if (activeRows.length === 0) {
+      res.json({ invites: [] });
+      return;
+    }
+
+    const circleIds = Array.from(new Set(activeRows.map((r) => String(r.circle_id))));
+    const inviterIds = Array.from(
+      new Set(activeRows.map((r) => (r.inviter_id ? String(r.inviter_id) : '')).filter(Boolean))
+    );
+
+    const [circlesRes, countsRes, invitersRes] = await Promise.all([
+      supabaseAdmin
+        .from('circles')
+        .select('id, room_code, name, avatar_emoji, status, max_players, invite_token')
+        .in('id', circleIds),
+      supabaseAdmin
+        .from('circle_members')
+        .select('circle_id')
+        .in('circle_id', circleIds)
+        .eq('status', 'active'),
+      inviterIds.length > 0
+        ? supabaseAdmin
+            .from('public_profiles')
+            .select('owner_id, username, display_name')
+            .in('owner_id', inviterIds)
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    ]);
+
+    const circleMap = new Map<string, Record<string, unknown>>();
+    for (const c of circlesRes.data || []) circleMap.set(String(c.id), c as Record<string, unknown>);
+    const countMap = new Map<string, number>();
+    for (const m of countsRes.data || []) {
+      const cid = String(m.circle_id);
+      countMap.set(cid, (countMap.get(cid) || 0) + 1);
+    }
+    const inviterMap = new Map<string, Record<string, unknown>>();
+    for (const p of invitersRes.data || []) {
+      inviterMap.set(String(p.owner_id), p as Record<string, unknown>);
+    }
+
+    const invites: CircleInviteItem[] = [];
+    for (const row of activeRows) {
+      const circle = circleMap.get(String(row.circle_id));
+      if (!circle || circle.status === 'ended') continue;
+      const inviter = row.inviter_id ? inviterMap.get(String(row.inviter_id)) : null;
+      invites.push({
+        id: String(row.id),
+        circleId: String(row.circle_id),
+        roomCode: String(circle.room_code),
+        roomName: String(circle.name || 'Truth or Dare Room'),
+        roomEmoji: String(circle.avatar_emoji || '🔥'),
+        roomStatus: (circle.status || 'lobby') as CircleInviteItem['roomStatus'],
+        activeCount: countMap.get(String(row.circle_id)) || 0,
+        maxPlayers: Number(circle.max_players || 8),
+        inviteToken: circle.invite_token ? String(circle.invite_token) : null,
+        inviterName: String(inviter?.display_name || inviter?.username || 'A friend'),
+        inviterUsername: String(inviter?.username || ''),
+        createdAt: String(row.created_at || ''),
+        expiresAt: row.expires_at ? String(row.expires_at) : null,
+      });
+    }
+
+    res.json({ invites });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Accept or Decline a Pending Circle Invitation
+  // ---------------------------------------------------------------------------
+  app.post('/api/circles/invites/:inviteId/respond', async (req: Request, res: Response) => {
+    const auth = await verifyAuthenticatedCaller(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin) {
+      res.status(503).json({ error: 'Invitations are not ready yet.' });
+      return;
+    }
+    const inviteId = cleanText(req.params.inviteId, 64);
+    if (!UUID_RE.test(inviteId)) {
+      res.status(400).json({ error: 'Invalid invitation.' });
+      return;
+    }
+    const body = req.body as Record<string, unknown> | undefined;
+    const action = body?.action === 'accept' ? 'accept' : body?.action === 'decline' ? 'decline' : null;
+    if (!action) {
+      res.status(400).json({ error: 'Choose accept or decline.' });
+      return;
+    }
+
+    const { data: inviteRow } = await supabaseAdmin
+      .from('circle_invitations')
+      .select('id, circle_id, inviter_id, invitee_id, status, expires_at')
+      .eq('id', inviteId)
+      .maybeSingle();
+
+    if (!inviteRow || String(inviteRow.invitee_id || '') !== auth.userId) {
+      res.status(404).json({ error: 'Invitation not found.' });
+      return;
+    }
+    if (inviteRow.status !== 'pending') {
+      res.status(409).json({ error: `This invitation was already ${String(inviteRow.status)}.` });
+      return;
+    }
+    if (inviteRow.expires_at && Date.parse(String(inviteRow.expires_at)) < Date.now()) {
+      await supabaseAdmin.from('circle_invitations').update({ status: 'declined' }).eq('id', inviteId);
+      res.status(410).json({ error: 'This invitation has expired.' });
+      return;
+    }
+
+    if (action === 'decline') {
+      await supabaseAdmin.from('circle_invitations').update({ status: 'declined' }).eq('id', inviteId);
+      res.json({ ok: true, status: 'declined' });
+      return;
+    }
+
+    const { data: circleRow } = await supabaseAdmin
+      .from('circles')
+      .select('id, room_code, status, invite_token')
+      .eq('id', inviteRow.circle_id)
+      .maybeSingle();
+    if (!circleRow || circleRow.status === 'ended') {
+      await supabaseAdmin.from('circle_invitations').update({ status: 'declined' }).eq('id', inviteId);
+      res.status(409).json({ error: 'This room has already ended.' });
+      return;
+    }
+
+    await supabaseAdmin.from('circle_invitations').update({ status: 'accepted' }).eq('id', inviteId);
+    const inviterId = inviteRow.inviter_id ? String(inviteRow.inviter_id) : '';
+    const roomCode = String(circleRow.room_code);
+    if (inviterId && inviterId !== auth.userId) {
+      void dispatchServerPush(inviterId, 'circle_invite_accepted', roomCode).catch(() => {});
+    }
+    res.json({
+      ok: true,
+      status: 'accepted',
+      roomCode,
+      inviteToken: circleRow.invite_token ? String(circleRow.invite_token) : null,
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Invite Player by Username (Host or Active Seated Player)
+  // ---------------------------------------------------------------------------
+  app.post('/api/circles/:code/invite', async (req: Request, res: Response) => {
+    const auth = await verifyAuthenticatedCaller(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin) {
+      sendMigrationRequired(res);
+      return;
+    }
+    const rate = await enforceRateLimit(hashBucket('circle-invite', auth.userId), 20, 60);
+    if (!rate.ok) {
+      sendRateLimitResponse(res, rate);
+      return;
+    }
+
+    const code = normalizeRoomCode(String(req.params.code || ''));
+    const { data: circleRow } = await supabaseAdmin
+      .from('circles')
+      .select('*')
+      .eq('room_code', code)
+      .maybeSingle();
+    if (!circleRow) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+    if (circleRow.status === 'ended') {
+      res.status(409).json({ error: 'This room has already ended.' });
+      return;
+    }
+
+    const { member } = await resolveCallerMember(req, String(circleRow.id));
+    if (!member || member.role === 'spectator' || member.status !== 'active') {
+      res.status(403).json({ error: 'Only players inside this room can send invites.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const username = cleanText(body?.username, 24).toLowerCase().replace(/^@+/, '');
+    if (!/^[a-z0-9_]{3,24}$/.test(username)) {
+      res.status(400).json({ error: 'Enter a valid username to invite.' });
+      return;
+    }
+
+    const { data: targetProfile } = await supabaseAdmin
+      .from('public_profiles')
+      .select('owner_id, username, display_name, is_suspended')
+      .eq('username', username)
+      .maybeSingle();
+    if (!targetProfile || targetProfile.is_suspended) {
+      res.status(404).json({ error: `We couldn't find @${username} on Whisper.` });
+      return;
+    }
+    const targetUserId = String(targetProfile.owner_id);
+    if (targetUserId === auth.userId) {
+      res.status(400).json({ error: 'You are already in this room.' });
+      return;
+    }
+
+    const { data: alreadyMember } = await supabaseAdmin
+      .from('circle_members')
+      .select('id, status')
+      .eq('circle_id', circleRow.id)
+      .eq('user_id', targetUserId)
+      .in('status', ['active', 'pending'])
+      .maybeSingle();
+    if (alreadyMember) {
+      res.status(409).json({ error: `@${username} is already in this room.` });
+      return;
+    }
+
+    const { data: activeMembers } = await supabaseAdmin
+      .from('circle_members')
+      .select('id')
+      .eq('circle_id', circleRow.id)
+      .eq('status', 'active');
+    if ((activeMembers || []).length >= Number(circleRow.max_players || 8)) {
+      res.status(409).json({ error: 'All seats are full right now.' });
+      return;
+    }
+
+    const { data: dupInvite } = await supabaseAdmin
+      .from('circle_invitations')
+      .select('id, expires_at')
+      .eq('circle_id', circleRow.id)
+      .eq('invitee_id', targetUserId)
+      .eq('status', 'pending')
+      .maybeSingle();
+    if (dupInvite && (!dupInvite.expires_at || Date.parse(String(dupInvite.expires_at)) > Date.now())) {
+      res.status(409).json({ error: `@${username} already has a pending invite to this room.` });
+      return;
+    }
+
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    const insertInvite: Record<string, unknown> = {
+      circle_id: circleRow.id,
+      inviter_id: auth.userId,
+      invitee_username: username,
+      invitee_id: targetUserId,
+      status: 'pending',
+      expires_at: expiresAt,
+    };
+    let { data: createdInvite, error: inviteErr } = await supabaseAdmin
+      .from('circle_invitations')
+      .insert(insertInvite)
+      .select('id')
+      .single();
+
+    if (inviteErr && /expires_at/i.test(String(inviteErr.message || ''))) {
+      delete insertInvite.expires_at;
+      const retry = await supabaseAdmin
+        .from('circle_invitations')
+        .insert(insertInvite)
+        .select('id')
+        .single();
+      createdInvite = retry.data;
+      inviteErr = retry.error;
+    }
+
+    if (inviteErr || !createdInvite) {
+      if (inviteErr?.code === '23505') {
+        res.status(409).json({ error: `@${username} already has a pending invite.` });
+        return;
+      }
+      res.status(500).json({ error: 'Could not send invitation right now.' });
+      return;
+    }
+
+    const inviteUrl = buildCircleInviteUrl(
+      String(circleRow.room_code),
+      circleRow.invite_token ? String(circleRow.invite_token) : null,
+      resolveAppBaseUrl(req)
+    );
+    const linkPath = circleRow.invite_token
+      ? `/join/${String(circleRow.room_code)}?t=${encodeURIComponent(String(circleRow.invite_token))}`
+      : `/join/${String(circleRow.room_code)}`;
+
+    // Create in-app notification so invitee can accept or decline from Notifications too
+    await supabaseAdmin
+      .from('notifications')
+      .insert({
+        user_id: targetUserId,
+        type: 'circle_invite',
+        title: `${member.displayName} invited you to Truth or Dare`,
+        body: `Join "${String(circleRow.name || 'Truth or Dare Room')}" before the seat fills up!`,
+        link_path: linkPath,
+      })
+      .then(() => undefined, () => undefined);
+
+    void dispatchServerPush(targetUserId, 'circle_invite', String(circleRow.room_code)).catch(() => {});
+
+    // Optional invite email ONLY if user has a verified email & game_invites enabled
+    void (async () => {
+      try {
+        const [{ data: statusRows }, { data: prefs }] = await Promise.all([
+          supabaseAdmin.rpc('get_user_email_status', { p_user_id: targetUserId }),
+          supabaseAdmin
+            .from('email_preferences')
+            .select('game_invites, unsubscribe_token')
+            .eq('user_id', targetUserId)
+            .maybeSingle(),
+        ]);
+        const st = Array.isArray(statusRows) ? statusRows[0] || null : null;
+        if (st?.email && st.email_verified_at && (!prefs || prefs.game_invites !== false)) {
+          const unsubUrl = prefs?.unsubscribe_token
+            ? `${resolveAppBaseUrl(req)}/unsubscribe?token=${encodeURIComponent(String(prefs.unsubscribe_token))}`
+            : undefined;
+          await sendCircleInviteEmail({
+            to: String(st.email),
+            inviteeName: String(targetProfile.display_name || username),
+            inviterName: member.displayName,
+            roomName: String(circleRow.name || 'Truth or Dare'),
+            joinUrl: inviteUrl,
+            unsubscribeUrl: unsubUrl,
+          });
+        }
+      } catch {
+        // Non-blocking
+      }
+    })();
+
+    res.status(201).json({
+      ok: true,
+      inviteId: String(createdInvite.id),
+      username,
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -778,6 +1241,16 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
     }
 
     const { member } = await resolveCallerMember(req, String(circleRow.id));
+    const providedToken = typeof req.query.t === 'string' ? req.query.t.trim() : '';
+    if (
+      !member &&
+      providedToken &&
+      circleRow.invite_token &&
+      providedToken !== String(circleRow.invite_token)
+    ) {
+      res.status(403).json({ error: 'This invite link is invalid or has expired.' });
+      return;
+    }
     if (member) {
       void supabaseAdmin
         .from('circle_members')
@@ -785,10 +1258,12 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
         .eq('id', member.id);
     }
 
-    // Return lightweight preview for non-members (never leak private circle events/answers!)
+    // Return lightweight preview for non-members (never leak private events/answers or invite token!)
     if (!member && !circleRow.is_public) {
+      const preview = mapCircleRow(circleRow as Record<string, unknown>);
+      preview.inviteToken = null;
       res.json({
-        circle: mapCircleRow(circleRow as Record<string, unknown>),
+        circle: preview,
         members: [],
         pendingMembers: [],
         currentRound: null,
@@ -803,6 +1278,9 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
     }
 
     const snapshot = await loadSnapshot(circleRow as Record<string, unknown>, member);
+    if (!member) {
+      snapshot.circle.inviteToken = null;
+    }
     res.json(snapshot);
   });
 
@@ -845,10 +1323,20 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
     }
 
     const body = req.body as Record<string, unknown> | undefined;
+    const providedToken = typeof body?.inviteToken === 'string' ? body.inviteToken.trim() : '';
     const { member: existingMember } = await resolveCallerMember(req, String(circleRow.id));
     if (existingMember) {
       const snapshot = await loadSnapshot(circleRow as Record<string, unknown>, existingMember);
       res.json(snapshot);
+      return;
+    }
+
+    if (
+      providedToken &&
+      circleRow.invite_token &&
+      providedToken !== String(circleRow.invite_token)
+    ) {
+      res.status(403).json({ error: 'This invite link is invalid or has expired.' });
       return;
     }
 
@@ -1044,6 +1532,12 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
         member.displayName,
         `${member.displayName} started the game — ${firstSpinner.displayName} spins first!`
       );
+      const roomCode = String(circleRow.room_code);
+      for (const p of seatedPlayers) {
+        if (p.userId && p.id !== member.id && p.userId !== member.userId) {
+          void dispatchServerPush(p.userId, 'circle_update', roomCode).catch(() => {});
+        }
+      }
     } else if (action === 'pause') {
       await supabaseAdmin.from('circles').update({ status: 'paused' }).eq('id', circleRow.id);
       await logEvent(String(circleRow.id), 'game_paused', member.displayName, `${member.displayName} paused the game.`);
@@ -1065,13 +1559,24 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
         challenges_completed: rounds.filter((r) => r.status === 'completed').length,
         skips_used: rounds.filter((r) => r.status === 'skipped').length,
         events_triggered: (eventsRes.data || []).length,
-        summary_note: 'Thanks for playing together in HushDrop Circles.',
+        summary_note: 'Thanks for playing together in Whisper Circles.',
       });
       await supabaseAdmin
         .from('circles')
-        .update({ status: 'ended', ended_at: new Date().toISOString() })
+        .update({ status: 'ended', ended_at: new Date().toISOString(), selected_member_id: null })
         .eq('id', circleRow.id);
-      await logEvent(String(circleRow.id), 'game_ended', member.displayName, `${member.displayName} wrapped up the Circle.`);
+      await supabaseAdmin
+        .from('circle_members')
+        .update({ status: 'removed' })
+        .eq('circle_id', circleRow.id)
+        .neq('id', member.id)
+        .in('status', ['active', 'pending']);
+      await logEvent(
+        String(circleRow.id),
+        'game_ended',
+        member.displayName,
+        `${member.displayName} ended the game and removed everyone from the room.`
+      );
     } else if (action === 'toggle-save') {
       await supabaseAdmin.from('circles').update({ saved: !Boolean(circleRow.saved) }).eq('id', circleRow.id);
     } else if (action === 'increase-capacity') {
@@ -1369,6 +1874,10 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
       `${member.displayName} spun the bottle → landed on ${chosenPlayer.displayName}. ${member.displayName} asks: Truth or Dare?`
     );
 
+    if (chosenPlayer.userId && chosenPlayer.id !== member.id && chosenPlayer.userId !== member.userId) {
+      void dispatchServerPush(chosenPlayer.userId, 'circle_turn', String(circleRow.room_code)).catch(() => {});
+    }
+
     const { data: freshCircle } = await supabaseAdmin.from('circles').select('*').eq('id', circleRow.id).single();
     const snapshot = await loadSnapshot((freshCircle || circleRow) as Record<string, unknown>, member);
     res.json(snapshot);
@@ -1445,6 +1954,12 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
         res.status(409).json({ error: 'This round is not waiting for a Truth or Dare choice.' });
         return;
       }
+      if (currentRound.choice) {
+        // Idempotent: choice is already locked and waiting for the Questioner to ask
+        const snapshot = await loadSnapshot(circleRow as Record<string, unknown>, member);
+        res.json(snapshot);
+        return;
+      }
       if (!canMemberChooseChallenge(member, currentRound, activeMembers)) {
         const selected = activeMembers.find((m) => m.id === currentRound.selectedMemberId);
         res.status(403).json({
@@ -1462,8 +1977,59 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
     const category = cleanText(body?.category, 40) || undefined;
     const customHostPrompt = member.role === 'host' ? cleanText(body?.customHostPrompt, 160) : undefined;
 
+    const isGroupInstant = choice === 'group' || currentRound.eventType === 'everybody_plays';
+    const questioner = activeMembers.find(
+      (m) =>
+        m.id === currentRound.secondaryMemberId &&
+        m.id !== currentRound.selectedMemberId &&
+        m.role !== 'spectator'
+    );
+    const hostFallback = activeMembers.find((m) => m.role === 'host');
+    const assignedQuestioner = questioner || hostFallback || null;
+
+    // Traditional bottle-spin flow: record the selected player's choice and immediately
+    // hand the turn back to the Questioner so they can type their own question/dare or pick one.
+    if (!reroll && !isGroupInstant && !customHostPrompt && assignedQuestioner) {
+      const { data: lockedRound, error: lockErr } = await supabaseAdmin
+        .from('circle_rounds')
+        .update({ choice })
+        .eq('id', currentRound.id)
+        .eq('status', 'awaiting_choice')
+        .is('choice', null)
+        .select('id')
+        .maybeSingle();
+
+      if (lockErr) {
+        res.status(500).json({ error: 'Could not save your choice. Please try again.' });
+        return;
+      }
+      if (!lockedRound) {
+        const snapshot = await loadSnapshot(circleRow as Record<string, unknown>, member);
+        res.json(snapshot);
+        return;
+      }
+
+      const choiceLabel = choice === 'dare' ? 'Dare' : choice === 'truth' ? 'Truth' : 'Surprise';
+      const actionVerb =
+        choice === 'dare'
+          ? 'give a dare'
+          : choice === 'truth'
+            ? 'ask a truth question'
+            : 'send a Truth or Dare';
+      await logEvent(
+        String(circleRow.id),
+        'choice_selected',
+        member.displayName,
+        `${member.displayName} chose ${choiceLabel}! ${assignedQuestioner.displayName}, ${actionVerb}.`
+      );
+
+      const snapshot = await loadSnapshot(circleRow as Record<string, unknown>, member);
+      res.json(snapshot);
+      return;
+    }
+
     const requestedType: CircleChallengeType =
-      choice === 'group' || currentRound.eventType === 'everybody_plays'
+      isGroupInstant
         ? 'group_challenge'
         : currentRound.eventType === 'hot_seat'
           ? 'hot_seat'
@@ -1535,6 +2101,220 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
       'challenge_ready',
       member.displayName,
       `${member.displayName} chose ${choiceLabel}: ${aiRes.challenge.title}`
+    );
+
+    const snapshot = await loadSnapshot(circleRow as Record<string, unknown>, member);
+    res.json(snapshot);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Questioner Sends Custom Question/Dare or Picks a Suggested Prompt
+  // ---------------------------------------------------------------------------
+  app.post('/api/circles/:code/ask', async (req: Request, res: Response) => {
+    if (!supabaseAdmin) {
+      sendMigrationRequired(res);
+      return;
+    }
+    const code = normalizeRoomCode(String(req.params.code || ''));
+    const { data: circleRow } = await supabaseAdmin.from('circles').select('*').eq('room_code', code).maybeSingle();
+    if (!circleRow) {
+      res.status(404).json({ error: 'Circle not found.' });
+      return;
+    }
+    if (circleRow.status !== 'playing') {
+      res.status(409).json({ error: 'The game is not currently active.' });
+      return;
+    }
+    const { member } = await resolveCallerMember(req, String(circleRow.id));
+    if (!member || member.role === 'spectator') {
+      res.status(403).json({ error: 'Join the Circle as a player first.' });
+      return;
+    }
+    const rate = await enforceRateLimit(hashBucket('circle-ask', member.id), 20, 60);
+    if (!rate.ok) {
+      sendRateLimitResponse(res, rate);
+      return;
+    }
+
+    const [{ data: currentRoundRow }, { data: activeMembersRows }] = await Promise.all([
+      supabaseAdmin
+        .from('circle_rounds')
+        .select('*')
+        .eq('circle_id', circleRow.id)
+        .order('round_number', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('circle_members')
+        .select('*')
+        .eq('circle_id', circleRow.id)
+        .eq('status', 'active'),
+    ]);
+
+    if (!currentRoundRow) {
+      res.status(400).json({ error: 'Spin the bottle first.' });
+      return;
+    }
+    const currentRound = mapRoundRow(currentRoundRow as Record<string, unknown>);
+    const activeMembers = (activeMembersRows || []).map((r) => mapMemberRow(r as Record<string, unknown>));
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const requestedRoundId = cleanText(body?.roundId, 64);
+    if (requestedRoundId && requestedRoundId !== currentRound.id) {
+      res.status(409).json({ error: 'A new round has started. Syncing...' });
+      return;
+    }
+
+    // Idempotent: if a question/dare was already sent for this round, return current state
+    if (currentRound.challengeId) {
+      const snapshot = await loadSnapshot(circleRow as Record<string, unknown>, member);
+      res.json(snapshot);
+      return;
+    }
+
+    if (currentRound.status !== 'awaiting_choice' || !currentRound.choice) {
+      res.status(409).json({ error: 'Wait for the selected player to choose Truth or Dare first.' });
+      return;
+    }
+
+    if (!canMemberAskQuestion(member, currentRound, activeMembers)) {
+      const questioner = activeMembers.find((m) => m.id === currentRound.secondaryMemberId);
+      res.status(403).json({
+        error: questioner
+          ? `Waiting for ${questioner.displayName} to send the ${currentRound.choice === 'dare' ? 'dare' : 'question'}.`
+          : 'Only the Questioner can send the question or dare.',
+      });
+      return;
+    }
+
+    const mode = cleanText(body?.mode, 16) === 'suggested' ? 'suggested' : 'custom';
+    const rawPrompt = cleanText(body?.promptText, 360);
+    const category = cleanText(body?.category, 40) || undefined;
+    const overrideType = cleanText(body?.challengeType, 16);
+    const requestedType: CircleChallengeType =
+      currentRound.eventType === 'hot_seat'
+        ? 'hot_seat'
+        : currentRound.choice === 'truth'
+          ? 'truth'
+          : currentRound.choice === 'dare'
+            ? 'dare'
+            : overrideType === 'dare'
+              ? 'dare'
+              : 'truth';
+    const intensity = (VALID_INTENSITIES.has(circleRow.intensity as CircleIntensity)
+      ? circleRow.intensity
+      : 'spicy') as CircleIntensity;
+    const selectedPlayer = activeMembers.find((m) => m.id === currentRound.selectedMemberId);
+
+    let challengeInsert: Record<string, unknown>;
+    let logTitle: string;
+
+    if (mode === 'custom') {
+      if (rawPrompt.length < 5) {
+        res.status(400).json({
+          error: `Type a ${requestedType === 'dare' ? 'dare' : 'question'} (at least 5 characters).`,
+        });
+        return;
+      }
+      if (!isChallengeTextSafe(rawPrompt)) {
+        res.status(400).json({ error: 'Please keep your question or dare friendly and safe.' });
+        return;
+      }
+      const label = requestedType === 'dare' ? 'Dare' : 'Truth';
+      const title = `${label} from ${member.displayName}`.slice(0, 80);
+      challengeInsert = {
+        circle_id: circleRow.id,
+        round_number: currentRound.roundNumber,
+        challenge_type: requestedType,
+        category: (category && category.length >= 2 ? category : 'Custom').slice(0, 40),
+        intensity,
+        title,
+        challenge_text: rawPrompt,
+        estimated_duration: requestedType === 'dare' ? '45 sec' : '30 sec',
+        target_type: 'single',
+        requires_answer: true,
+        source: 'host_custom',
+        custom_prompt: rawPrompt,
+      };
+      logTitle = title;
+    } else {
+      const [prevRes, fallbackPool] = await Promise.all([
+        supabaseAdmin
+          .from('circle_challenges')
+          .select('challenge_text')
+          .eq('circle_id', circleRow.id)
+          .order('created_at', { ascending: false })
+          .limit(15),
+        getFallbackPool(),
+      ]);
+
+      const aiRes = await generateSafeCircleChallenge({
+        type: requestedType,
+        intensity,
+        category,
+        specialEvent: currentRound.eventType as CircleSpecialEvent | null,
+        playerNames: activeMembers.map((p) => p.displayName),
+        previousChallenges: (prevRes.data || []).map((p) => String(p.challenge_text)),
+        fallbackPool,
+      });
+
+      void logAiUsage('circle_challenge', String(circleRow.id), aiRes.source, aiRes.latencyMs);
+
+      challengeInsert = {
+        circle_id: circleRow.id,
+        round_number: currentRound.roundNumber,
+        challenge_type: aiRes.challenge.type,
+        category: aiRes.challenge.category,
+        intensity: aiRes.challenge.intensity,
+        title: aiRes.challenge.title,
+        challenge_text: aiRes.challenge.challenge,
+        estimated_duration: aiRes.challenge.estimated_duration,
+        target_type: aiRes.challenge.target_type,
+        requires_answer: aiRes.challenge.requires_answer,
+        source: aiRes.source,
+        custom_prompt: null,
+      };
+      logTitle = aiRes.challenge.title;
+    }
+
+    const { data: challengeRow, error: chErr } = await supabaseAdmin
+      .from('circle_challenges')
+      .insert(challengeInsert)
+      .select('*')
+      .single();
+
+    if (chErr || !challengeRow) {
+      res.status(500).json({ error: 'Could not send question. Please try again.' });
+      return;
+    }
+
+    const { data: updatedRound } = await supabaseAdmin
+      .from('circle_rounds')
+      .update({
+        challenge_id: challengeRow.id,
+        status: 'active_challenge',
+      })
+      .eq('id', currentRound.id)
+      .eq('status', 'awaiting_choice')
+      .is('challenge_id', null)
+      .select('id')
+      .maybeSingle();
+
+    if (!updatedRound) {
+      await supabaseAdmin.from('circle_challenges').delete().eq('id', challengeRow.id);
+      const snapshot = await loadSnapshot(circleRow as Record<string, unknown>, member);
+      res.json(snapshot);
+      return;
+    }
+
+    const verb = requestedType === 'dare' ? 'dared' : 'asked';
+    await logEvent(
+      String(circleRow.id),
+      'challenge_ready',
+      member.displayName,
+      selectedPlayer
+        ? `${member.displayName} ${verb} ${selectedPlayer.displayName}: ${logTitle}`
+        : `${member.displayName} sent: ${logTitle}`
     );
 
     const snapshot = await loadSnapshot(circleRow as Record<string, unknown>, member);
@@ -1799,6 +2579,164 @@ export function registerCirclesRoutes(app: Express, deps: CirclesRouteDeps): voi
       emoji,
     });
     res.json({ ok: true });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Live In-Game Chat (stored in circle_events with event_kind='chat_message')
+  // ---------------------------------------------------------------------------
+  app.post('/api/circles/:code/chat', async (req: Request, res: Response) => {
+    if (!supabaseAdmin) {
+      sendMigrationRequired(res);
+      return;
+    }
+    const code = normalizeRoomCode(String(req.params.code || ''));
+    const { data: circleRow } = await supabaseAdmin
+      .from('circles')
+      .select('id, status')
+      .eq('room_code', code)
+      .maybeSingle();
+    if (!circleRow) {
+      res.status(404).json({ error: 'Circle not found.' });
+      return;
+    }
+    if (circleRow.status === 'ended') {
+      res.status(409).json({ error: 'This game has ended.' });
+      return;
+    }
+    const { member } = await resolveCallerMember(req, String(circleRow.id));
+    if (!member || member.status !== 'active') {
+      res.status(403).json({ error: 'Join the Circle first to chat.' });
+      return;
+    }
+    const rate = await enforceRateLimit(hashBucket('circle-chat', member.id), 30, 60);
+    if (!rate.ok) {
+      sendRateLimitResponse(res, rate);
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const rawText = typeof body?.text === 'string' ? body.text : '';
+    const check = validateCircleChatMessage(rawText);
+    if (!check.ok) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+
+    const payload = {
+      memberId: member.id,
+      avatarEmoji: member.avatarEmoji,
+    };
+
+    const { data: inserted, error: insErr } = await supabaseAdmin
+      .from('circle_events')
+      .insert({
+        circle_id: circleRow.id,
+        event_kind: 'chat_message',
+        actor_name: member.displayName.slice(0, 40),
+        summary: check.text,
+        payload,
+      })
+      .select('id, actor_name, summary, payload, created_at')
+      .single();
+
+    if (insErr || !inserted) {
+      res.status(500).json({ error: 'Could not send message. Please try again.' });
+      return;
+    }
+
+    const message: CircleChatMessage = {
+      id: String(inserted.id),
+      memberId: member.id,
+      authorName: String(inserted.actor_name || member.displayName),
+      avatarEmoji: member.avatarEmoji,
+      text: String(inserted.summary || check.text),
+      createdAt: String(inserted.created_at || new Date().toISOString()),
+      reactions: {},
+    };
+    res.json({ message });
+  });
+
+  app.post('/api/circles/:code/chat/:messageId/react', async (req: Request, res: Response) => {
+    if (!supabaseAdmin) {
+      sendMigrationRequired(res);
+      return;
+    }
+    const code = normalizeRoomCode(String(req.params.code || ''));
+    const messageId = String(req.params.messageId || '');
+    if (!UUID_RE.test(messageId)) {
+      res.status(400).json({ error: 'Invalid message ID.' });
+      return;
+    }
+    const { data: circleRow } = await supabaseAdmin
+      .from('circles')
+      .select('id, status')
+      .eq('room_code', code)
+      .maybeSingle();
+    if (!circleRow) {
+      res.status(404).json({ error: 'Circle not found.' });
+      return;
+    }
+    if (circleRow.status === 'ended') {
+      res.status(409).json({ error: 'This game has ended.' });
+      return;
+    }
+    const { member } = await resolveCallerMember(req, String(circleRow.id));
+    if (!member || member.status !== 'active') {
+      res.status(403).json({ error: 'Join the Circle first to react.' });
+      return;
+    }
+    const rate = await enforceRateLimit(hashBucket('circle-chat-react', member.id), 40, 60);
+    if (!rate.ok) {
+      sendRateLimitResponse(res, rate);
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const emoji = typeof body?.emoji === 'string' ? body.emoji : '';
+    if (!isAllowedChatReaction(emoji)) {
+      res.status(400).json({ error: 'Unsupported reaction emoji.' });
+      return;
+    }
+
+    const { data: eventRow, error: fetchErr } = await supabaseAdmin
+      .from('circle_events')
+      .select('id, payload')
+      .eq('id', messageId)
+      .eq('circle_id', circleRow.id)
+      .eq('event_kind', 'chat_message')
+      .maybeSingle();
+
+    if (fetchErr || !eventRow) {
+      res.status(404).json({ error: 'Message not found.' });
+      return;
+    }
+
+    const existingPayload = (eventRow.payload && typeof eventRow.payload === 'object'
+      ? (eventRow.payload as Record<string, unknown>)
+      : {}) as Record<string, unknown>;
+    const nextReactions = toggleChatReaction(
+      normalizeChatReactions(existingPayload.reactions),
+      emoji,
+      member.id
+    );
+    const nextPayload = {
+      ...existingPayload,
+      reactions: nextReactions,
+    };
+
+    const { error: updErr } = await supabaseAdmin
+      .from('circle_events')
+      .update({ payload: nextPayload })
+      .eq('id', messageId)
+      .eq('circle_id', circleRow.id)
+      .eq('event_kind', 'chat_message');
+
+    if (updErr) {
+      res.status(500).json({ error: 'Could not update reaction. Please try again.' });
+      return;
+    }
+
+    res.json({ messageId, reactions: nextReactions });
   });
 
   app.post('/api/circles/:code/report', async (req: Request, res: Response) => {

@@ -7,6 +7,7 @@ import {
   listRegisteredDevices,
   removeRegisteredDevice,
   saveNotificationPreferences,
+  setDeviceOptedOutByUser,
   subscribeCurrentDevice,
   triggerSelfPushEvent,
   unsubscribeCurrentDevice,
@@ -61,7 +62,7 @@ export function usePushNotifications(userId: string | null) {
     setError('');
     setNotice('');
     try {
-      const saved = await subscribeCurrentDevice();
+      const saved = await subscribeCurrentDevice(userId ?? undefined);
       setSupport(getPushSupportInfo());
       setCurrentEndpoint(saved.endpoint);
       setDevices((prev) => [saved, ...prev.filter((d) => d.endpoint !== saved.endpoint)]);
@@ -78,7 +79,7 @@ export function usePushNotifications(userId: string | null) {
     } finally {
       setBusy(false);
     }
-  }, [preferences]);
+  }, [preferences, userId]);
 
   const disable = useCallback(async () => {
     setBusy(true);
@@ -87,6 +88,9 @@ export function usePushNotifications(userId: string | null) {
     try {
       const oldEndpoint = currentEndpoint;
       await unsubscribeCurrentDevice();
+      if (userId) {
+        setDeviceOptedOutByUser(userId, true);
+      }
       setCurrentEndpoint(null);
       if (oldEndpoint) {
         setDevices((prev) => prev.filter((d) => d.endpoint !== oldEndpoint));
@@ -97,7 +101,7 @@ export function usePushNotifications(userId: string | null) {
     } finally {
       setBusy(false);
     }
-  }, [currentEndpoint]);
+  }, [currentEndpoint, userId]);
 
   const removeDevice = useCallback(
     async (record: PushSubscriptionRecord) => {

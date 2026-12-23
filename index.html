@@ -3,36 +3,50 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>HushDrop — Connect. Play. Have Fun.</title>
-    <meta name="description" content="Send anonymous messages, play games, and have fun with friends on HushDrop." />
-    <meta property="og:title" content="HushDrop — Connect. Play. Have Fun." />
-    <meta property="og:description" content="Send anonymous messages, play games, and have fun with friends on HushDrop." />
+    <title>Whisper — Connect. Play. Have Fun.</title>
+    <meta name="description" content="Send anonymous whispers, play games, and have fun with friends on Whisper." />
+    <meta property="og:title" content="Whisper — Connect. Play. Have Fun." />
+    <meta property="og:description" content="Send anonymous whispers, play games, and have fun with friends on Whisper." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#7C3AED" />
+    <meta name="theme-color" content="#F7F6FC" />
+    <meta name="application-name" content="Whisper" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Hushdrop" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Whisper" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="mask-icon" href="/icon.svg" color="#7C3AED" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <script>
       (function () {
         try {
-          var saved = localStorage.getItem('hushdrop_theme');
-          if (saved !== 'light') {
+          var saved = localStorage.getItem('hushdrop_theme_v2');
+          if (saved === 'dark') {
             document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
           }
         } catch (e) {
-          document.documentElement.classList.add('dark');
+          document.documentElement.classList.remove('dark');
         }
+        try {
+          window.__hdBeforeInstallPrompt = null;
+          window.addEventListener('beforeinstallprompt', function (event) {
+            event.preventDefault();
+            window.__hdBeforeInstallPrompt = event;
+          });
+          window.addEventListener('appinstalled', function () {
+            window.__hdBeforeInstallPrompt = null;
+          });
+        } catch (e) {}
       })();
     </script>
   </head>
-  <body class="bg-[#FAF8FF] text-[#120D21] dark:bg-[#07060B] dark:text-[#F6F3FF] antialiased selection:bg-violet-500/25 selection:text-violet-700 dark:selection:text-violet-200">
+  <body class="bg-[#F7F6FC] text-[#151326] dark:bg-[#0F0E17] dark:text-[#F5F3FF] antialiased selection:bg-pink-400/25 selection:text-violet-800 dark:selection:text-pink-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

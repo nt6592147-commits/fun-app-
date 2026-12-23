@@ -47,6 +47,7 @@ export interface CircleRoom {
   selectedMemberId: string | null;
   activeEvent: CircleSpecialEvent | null;
   saved: boolean;
+  inviteToken?: string | null;
   activeCount?: number;
   createdAt: string;
   updatedAt: string;
@@ -120,6 +121,30 @@ export interface CircleEventItem {
   createdAt: string;
 }
 
+export interface CircleChatMessage {
+  id: string;
+  memberId: string | null;
+  authorName: string;
+  avatarEmoji: string;
+  text: string;
+  reactions?: Record<string, string[]>;
+  createdAt: string;
+}
+
+export interface CircleTypingPayload {
+  memberId: string;
+  displayName: string;
+  avatarEmoji?: string;
+  typing: boolean;
+}
+
+export interface CircleTypingUser {
+  memberId: string;
+  displayName: string;
+  avatarEmoji: string;
+  expiresAt: number;
+}
+
 export interface CircleReactionItem {
   id: string;
   roundId: string | null;
@@ -145,8 +170,32 @@ export interface CircleSnapshot {
   currentSpinnerMemberId?: string | null;
   answers: CircleAnswer[];
   events: CircleEventItem[];
+  chatMessages?: CircleChatMessage[];
   reactions: CircleReactionItem[];
   summary: CircleSummaryStats | null;
   me: CircleMember | null;
   guestToken?: string;
 }
+
+export interface InvitableUser {
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+}
+
+export interface CircleInviteItem {
+  id: string;
+  circleId: string;
+  roomCode: string;
+  roomName: string;
+  roomEmoji: string;
+  roomStatus: CircleStatus;
+  activeCount: number;
+  maxPlayers: number;
+  inviteToken?: string | null;
+  inviterName: string;
+  inviterUsername: string;
+  createdAt: string;
+  expiresAt: string | null;
+}
+

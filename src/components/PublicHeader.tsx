@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { ThemeToggle } from './ThemeToggle';
+import { WhisperLogo } from './WhisperLogo';
 
 export function PublicHeader() {
   const { user, authReady } = useAuth();
@@ -12,96 +14,105 @@ export function PublicHeader() {
     : { to: '/login', label: 'Sign In' };
 
   return (
-    <header className="sticky top-0 z-40 h-16 bg-[#07060B]/90 backdrop-blur-md border-b border-white/10">
-      <div className="max-w-6xl mx-auto h-full px-5 flex items-center justify-between gap-4">
-        {/* HushDrop logo */}
+    <header className="sticky top-0 z-40 pt-safe bg-[#F7F6FC]/92 dark:bg-[#0F0E17]/92 backdrop-blur-md border-b border-[#E6E3F0] dark:border-[#2C2842]">
+      <div className="max-w-6xl mx-auto h-15 px-5 flex items-center justify-between gap-8">
         <Link
           to="/"
           onClick={() => setMenuOpen(false)}
           className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
         >
-          <span className="h-8 w-8 rounded-xl bg-gradient-to-br from-violet-600 via-blue-500 to-pink-500 flex items-center justify-center text-white font-display font-bold text-sm">
-            H
-          </span>
-          <span className="font-display text-xl font-bold tracking-tight text-white">
-            HushDrop
+          <WhisperLogo size={30} className="shadow-xs" />
+          <span className="font-display text-lg font-bold tracking-tight text-[#151326] dark:text-[#F5F3FF]">
+            Whisper
           </span>
         </Link>
 
-        {/* Desktop links */}
-        <nav aria-label="Website navigation" className="hidden md:flex items-center gap-1">
+        <nav aria-label="Website navigation" className="hidden md:flex items-center gap-6">
           <a
             href="/#explore"
-            className="h-10 px-4 rounded-xl text-sm font-medium text-white/75 hover:text-white hover:bg-white/6 inline-flex items-center transition-colors whitespace-nowrap"
+            className="text-sm font-medium text-[#5B5672] dark:text-[#A6A0C2] hover:text-[#151326] dark:hover:text-[#F5F3FF] transition-colors whitespace-nowrap shrink-0"
           >
             Explore
           </a>
           <a
-            href="/#games"
-            className="h-10 px-4 rounded-xl text-sm font-medium text-white/75 hover:text-white hover:bg-white/6 inline-flex items-center transition-colors whitespace-nowrap"
+            href="/#how-it-works"
+            className="text-sm font-medium text-[#5B5672] dark:text-[#A6A0C2] hover:text-[#151326] dark:hover:text-[#F5F3FF] transition-colors whitespace-nowrap shrink-0"
           >
-            Games
+            How it works
+          </a>
+          <a
+            href="/#games"
+            className="text-sm font-medium text-[#5B5672] dark:text-[#A6A0C2] hover:text-[#151326] dark:hover:text-[#F5F3FF] transition-colors whitespace-nowrap shrink-0"
+          >
+            Play
           </a>
           <Link
             to="/circles"
-            className="h-10 px-4 rounded-xl text-sm font-medium text-white/75 hover:text-white hover:bg-white/6 inline-flex items-center transition-colors whitespace-nowrap"
+            className="text-sm font-medium text-[#5B5672] dark:text-[#A6A0C2] hover:text-[#151326] dark:hover:text-[#F5F3FF] transition-colors whitespace-nowrap shrink-0"
           >
             Circles
           </Link>
         </nav>
 
-        {/* Single primary auth action */}
-        <div className="hidden md:flex items-center shrink-0">
+        <div className="hidden md:flex items-center gap-3 shrink-0">
+          <ThemeToggle compact />
           <Link
             to={authAction.to}
-            className="inline-flex items-center justify-center h-10 px-5 rounded-xl bg-gradient-to-r from-violet-600 via-blue-600 to-pink-500 hover:opacity-95 text-white text-sm font-semibold transition-opacity whitespace-nowrap"
+            className="inline-flex items-center justify-center h-9 px-4 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
           >
             {authAction.label}
           </Link>
         </div>
 
-        {/* Mobile Menu Trigger */}
-        <button
-          type="button"
-          aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((v) => !v)}
-          className="md:hidden h-11 w-11 rounded-xl border border-white/12 bg-white/5 text-white inline-flex items-center justify-center"
-        >
-          {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </button>
+        <div className="flex md:hidden items-center gap-2">
+          <ThemeToggle compact />
+          <button
+            type="button"
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((v) => !v)}
+            className="h-10 w-10 rounded-xl border border-[#E6E3F0] dark:border-[#2C2842] bg-white dark:bg-[#171524] text-[#151326] dark:text-[#F5F3FF] inline-flex items-center justify-center"
+          >
+            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
       </div>
 
-      {/* Mobile Dropdown */}
       {menuOpen && (
-        <div className="md:hidden border-b border-white/10 bg-[#0D0A14]/98 backdrop-blur-xl px-5 py-4 space-y-2">
+        <div className="md:hidden border-b border-[#E6E3F0] dark:border-[#2C2842] bg-white dark:bg-[#171524] px-5 py-4 space-y-1.5 shadow-sm">
           <a
             href="/#explore"
             onClick={() => setMenuOpen(false)}
-            className="h-11 px-4 rounded-xl text-base font-medium text-white/85 hover:text-white hover:bg-white/8 flex items-center"
+            className="h-11 px-3 rounded-xl text-sm font-medium text-[#3D3852] dark:text-[#D5D0EA] hover:bg-[#F0EEF8] dark:hover:bg-white/5 flex items-center"
           >
             Explore
           </a>
           <a
+            href="/#how-it-works"
+            onClick={() => setMenuOpen(false)}
+            className="h-11 px-3 rounded-xl text-sm font-medium text-[#3D3852] dark:text-[#D5D0EA] hover:bg-[#F0EEF8] dark:hover:bg-white/5 flex items-center"
+          >
+            How it works
+          </a>
+          <a
             href="/#games"
             onClick={() => setMenuOpen(false)}
-            className="h-11 px-4 rounded-xl text-base font-medium text-white/85 hover:text-white hover:bg-white/8 flex items-center"
+            className="h-11 px-3 rounded-xl text-sm font-medium text-[#3D3852] dark:text-[#D5D0EA] hover:bg-[#F0EEF8] dark:hover:bg-white/5 flex items-center"
           >
-            Games
+            Play
           </a>
           <Link
             to="/circles"
             onClick={() => setMenuOpen(false)}
-            className="h-11 px-4 rounded-xl text-base font-medium text-white/85 hover:text-white hover:bg-white/8 flex items-center"
+            className="h-11 px-3 rounded-xl text-sm font-medium text-[#3D3852] dark:text-[#D5D0EA] hover:bg-[#F0EEF8] dark:hover:bg-white/5 flex items-center"
           >
             Circles
           </Link>
-
-          <div className="pt-2 border-t border-white/10">
+          <div className="pt-2 border-t border-[#E6E3F0] dark:border-[#2C2842]">
             <Link
               to={authAction.to}
               onClick={() => setMenuOpen(false)}
-              className="h-12 w-full rounded-xl bg-gradient-to-r from-violet-600 via-blue-600 to-pink-500 text-white text-sm font-bold inline-flex items-center justify-center"
+              className="h-11 w-full rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold inline-flex items-center justify-center"
             >
               {authAction.label}
             </Link>

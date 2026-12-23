@@ -271,26 +271,47 @@ export async function saveMessageResponse(
   }
 
   if (publishPublicly) {
-    const { data, error } = await supabase
+    const { data: existingRows } = await supabase
       .from('shared_responses')
-      .insert({
-        message_id: message.id,
-        owner_id: message.recipientId,
-        recipient_username: message.recipientUsername,
-        display_name: displayName.slice(0, 50),
-        question_text: message.content.slice(0, 500),
-        response_text: clean,
-        theme,
-        card_image_url: cardImageUrl || null,
-      })
       .select('id')
-      .single();
+      .eq('message_id', message.id)
+      .eq('owner_id', message.recipientId)
+      .order('created_at', { ascending: false })
+      .limit(1);
+
+    const existingId = existingRows?.[0]?.id ? String(existingRows[0].id) : null;
+    const responsePayload = {
+      message_id: message.id,
+      owner_id: message.recipientId,
+      recipient_username: message.recipientUsername,
+      display_name: displayName.slice(0, 50),
+      question_text: message.content.slice(0, 500),
+      response_text: clean,
+      theme,
+      ...(cardImageUrl !== undefined ? { card_image_url: cardImageUrl || null } : {}),
+    };
+
+    const query = existingId
+      ? supabase
+          .from('shared_responses')
+          .update(responsePayload)
+          .eq('id', existingId)
+          .eq('owner_id', message.recipientId)
+      : supabase
+          .from('shared_responses')
+          .insert({ ...responsePayload, card_image_url: cardImageUrl || null });
+
+    const { data, error } = await query.select('id').single();
 
     if (error) {
-      handleSupabaseError(error, OperationType.CREATE, 'shared_responses');
+      handleSupabaseError(
+        error,
+        existingId ? OperationType.UPDATE : OperationType.CREATE,
+        'shared_responses'
+      );
     }
     void triggerSelfPushEvent('response', message.id).catch(() => {});
-    return data?.id ? String(data.id) : null;
+    return data?.id ? String(data.id) : existingId;
   }
 
   void triggerSelfPushEvent('response', message.id).catch(() => {});

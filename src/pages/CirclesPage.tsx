@@ -1,18 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, KeyRound, Lock, Orbit, Plus, Trash2, Users } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ArrowRight, KeyRound, Lock, Plus, Trash2, Users, X } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
+import { CircleInvitesCard } from '../components/CircleInvitesCard';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { GameIntroCard } from '../components/GameIntroCard';
-import { TruthOrDareBankPanel } from '../components/TruthOrDareBankPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { CirclesApiError, deleteCircle, listCircles } from '../services/circlesService';
-import { CIRCLE_THEMES, formatIntensityLabel, normalizeRoomCode } from '../utils/circles';
-import circlesHeroArt from '../assets/images/circles_hero_art_1797793763418.jpg';
+import { normalizeRoomCode } from '../utils/circles';
 import type { CircleRoom } from '../types/circles';
 
 export function CirclesPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const [publicCircles, setPublicCircles] = useState<CircleRoom[]>([]);
   const [myCircles, setMyCircles] = useState<CircleRoom[]>([]);
@@ -20,8 +19,20 @@ export function CirclesPage() {
   const [loading, setLoading] = useState(true);
   const [migrationRequired, setMigrationRequired] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState(() => {
+    const state = location.state as { notice?: string } | null;
+    return typeof state?.notice === 'string' ? state.notice : '';
+  });
   const [pendingDelete, setPendingDelete] = useState<CircleRoom | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    const state = location.state as { notice?: string } | null;
+    if (typeof state?.notice === 'string' && state.notice) {
+      setNotice(state.notice);
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location.pathname, location.state, navigate]);
 
   useEffect(() => {
     let active = true;
@@ -75,57 +86,54 @@ export function CirclesPage() {
   };
 
   const renderCircleCard = (circle: CircleRoom) => {
-    const theme = CIRCLE_THEMES.find((t) => t.id === circle.theme) || CIRCLE_THEMES[0];
     const isOwner = Boolean(user && circle.hostId === user.uid);
     return (
       <div
         key={circle.id}
-        className="rounded-3xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C] hover:border-violet-500/60 dark:hover:border-pink-500/50 p-5 flex flex-col justify-between gap-4 transition-colors"
+        className="rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] hover:border-violet-400/70 p-4 flex items-center justify-between gap-3 transition-all shadow-[0_8px_24px_-20px_rgba(124,58,237,0.22)]"
       >
-        <Link to={`/circles/${circle.roomCode}`} className="space-y-2.5 block min-w-0">
-          <div className="flex items-start justify-between gap-3">
-            <div className={`h-12 w-12 rounded-2xl bg-gradient-to-br ${theme.gradient} flex items-center justify-center text-2xl shrink-0`}>
-              <span aria-hidden="true">{circle.avatarEmoji}</span>
-            </div>
-            <span className="font-mono text-xs text-[#5D5375] dark:text-[#A89DC4] inline-flex items-center gap-1">
-              {circle.hasPassword && <Lock className="h-3.5 w-3.5" aria-hidden="true" />}
-              {circle.roomCode}
-            </span>
-          </div>
-          <div>
-            <h3 className="font-display text-lg font-bold leading-snug truncate">{circle.name}</h3>
-            {circle.description && (
-              <p className="mt-1 text-sm text-[#5D5375] dark:text-[#A89DC4] line-clamp-2">
-                {circle.description}
-              </p>
-            )}
+        <Link to={`/circles/${circle.roomCode}`} className="flex items-center gap-3 min-w-0 flex-1">
+          <span
+            className="h-11 w-11 rounded-2xl bg-violet-50 dark:bg-violet-500/15 flex items-center justify-center text-xl shrink-0"
+            aria-hidden="true"
+          >
+            {circle.avatarEmoji}
+          </span>
+          <div className="min-w-0">
+            <h3 className="font-display text-sm sm:text-base font-bold truncate text-[#151326] dark:text-[#F5F3FF]">
+              {circle.name}
+            </h3>
+            <p className="mt-0.5 text-xs text-[#6F6882] dark:text-[#9890AE] font-mono inline-flex items-center gap-1.5 tabular-nums">
+              {circle.hasPassword && <Lock className="h-3 w-3 text-violet-500" aria-hidden="true" />}
+              <span>{circle.roomCode}</span>
+              <span>·</span>
+              <Users className="h-3 w-3" aria-hidden="true" />
+              <span>
+                {circle.activeCount !== undefined ? `${circle.activeCount}/` : ''}
+                {circle.maxPlayers}
+              </span>
+            </p>
           </div>
         </Link>
-        <div className="pt-3 border-t border-[#EFEAF8] dark:border-[#211A33] flex items-center justify-between gap-2 text-xs text-[#5D5375] dark:text-[#A89DC4]">
-          <span className="inline-flex items-center gap-1.5 tabular-nums">
-            <Users className="h-3.5 w-3.5" aria-hidden="true" />
-            {circle.activeCount !== undefined ? `${circle.activeCount}/` : 'Up to '}
-            {circle.maxPlayers} · {formatIntensityLabel(circle.intensity)}
-          </span>
-          <div className="flex items-center gap-2 shrink-0">
-            {isOwner && (
-              <button
-                type="button"
-                aria-label={`Delete ${circle.name}`}
-                onClick={() => setPendingDelete(circle)}
-                className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#5D5375] dark:text-[#A89DC4] hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            )}
-            <Link
-              to={`/circles/${circle.roomCode}`}
-              className="font-semibold text-violet-600 dark:text-pink-400 inline-flex items-center gap-1"
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isOwner && (
+            <button
+              type="button"
+              aria-label={`Delete ${circle.name}`}
+              onClick={() => setPendingDelete(circle)}
+              className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-[#6F6882] dark:text-[#9890AE] hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
             >
-              {circle.status === 'ended' ? 'Summary' : 'Enter'}
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
-          </div>
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+          <Link
+            to={`/circles/${circle.roomCode}`}
+            className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-violet-600/12 to-pink-500/12 dark:from-violet-500/20 dark:to-pink-500/20 hover:from-violet-600/20 hover:to-pink-500/20 text-violet-700 dark:text-violet-200 text-xs sm:text-sm font-semibold inline-flex items-center gap-1 transition-colors"
+          >
+            <span>{circle.status === 'ended' ? 'Summary' : 'Enter'}</span>
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
         </div>
       </div>
     );
@@ -138,140 +146,122 @@ export function CirclesPage() {
       actions={
         <Link
           to="/circles/new"
-          className="h-10 px-4 rounded-xl hd-gradient-bg text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+          className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-violet-600 to-pink-500 hover:from-violet-500 hover:to-pink-400 text-white text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-all shadow-sm"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>New Circle</span>
+          <span>New Room</span>
         </Link>
       }
     >
       <div className="space-y-6">
-        <GameIntroCard
-          introKey="circles"
-          title="How Circles work"
-          description="Create a room, invite your friends, and play together."
-          icon={<Orbit className="h-5 w-5" aria-hidden="true" />}
-          steps={['Create a Circle.', 'Invite friends.', 'Start playing.']}
-          actionLabel="Start Playing"
-        />
-
-        {/* Hero + Join by Code */}
-        <section className="relative overflow-hidden rounded-3xl bg-[#090710] border border-violet-500/35 p-6 sm:p-8 text-white">
-          <img
-            src={circlesHeroArt}
-            alt=""
-            aria-hidden="true"
-            className="absolute inset-0 h-full w-full object-cover opacity-50 pointer-events-none select-none"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#07060B]/95 via-[#07060B]/70 to-[#07060B]/40 pointer-events-none" />
-
-          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
-            <div className="lg:col-span-7 space-y-1.5">
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
-                HushDrop Circles
-              </h2>
-              <p className="text-sm text-white/80">
-                Create a room, invite your friends, and play together.
-              </p>
-            </div>
-
-            <form
-              onSubmit={handleJoinByCode}
-              className="lg:col-span-5 flex flex-col sm:flex-row gap-2.5"
+        {notice && (
+          <div
+            role="status"
+            className="rounded-2xl bg-violet-50 dark:bg-[#161321] border border-violet-200 dark:border-violet-500/30 px-4 py-3 flex items-center justify-between gap-3 text-sm text-[#1B1628] dark:text-[#E4E4E7]"
+          >
+            <span>{notice}</span>
+            <button
+              type="button"
+              onClick={() => setNotice('')}
+              aria-label="Dismiss notice"
+              className="h-7 w-7 rounded-lg text-[#5F5872] dark:text-[#9CA3AF] hover:bg-black/5 dark:hover:bg-white/10 inline-flex items-center justify-center shrink-0"
             >
-              <label className="relative flex-1">
-                <span className="sr-only">Room code</span>
-                <KeyRound className="h-4 w-4 text-white/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(normalizeRoomCode(e.target.value))}
-                  placeholder="Room code"
-                  maxLength={12}
-                  className="w-full h-12 pl-10 pr-4 rounded-2xl bg-black/55 border border-white/25 text-white placeholder:text-white/50 font-mono text-sm uppercase tracking-wider focus:border-pink-400 focus:outline-none"
-                />
-              </label>
-              <button
-                type="submit"
-                disabled={joinCode.trim().length < 4}
-                className="h-12 px-5 rounded-2xl bg-white text-[#120D21] hover:bg-violet-50 disabled:opacity-50 text-sm font-bold whitespace-nowrap"
-              >
-                Join
-              </button>
-            </form>
+              <X className="h-4 w-4" />
+            </button>
           </div>
-        </section>
+        )}
+
+        {/* Pending room invitations with Accept / Decline */}
+        <CircleInvitesCard />
+
+        {/* Compact Join by Code Bar */}
+        <form
+          onSubmit={handleJoinByCode}
+          className="rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] p-3 flex flex-col sm:flex-row gap-2.5 shadow-[0_10px_30px_-20px_rgba(124,58,237,0.18)]"
+        >
+          <label className="relative flex-1">
+            <span className="sr-only">Room code</span>
+            <KeyRound className="h-4 w-4 text-violet-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={joinCode}
+              onChange={(e) => setJoinCode(normalizeRoomCode(e.target.value))}
+              placeholder="Have a room code? Enter it here"
+              maxLength={12}
+              className="w-full h-11 pl-10 pr-3.5 rounded-2xl bg-[#F6F3FC] dark:bg-[#100D19] border border-[#DDD5EC] dark:border-[#2F2847] text-sm font-mono uppercase tracking-wider text-[#1B1628] dark:text-[#F4F4F5] placeholder:font-sans placeholder:normal-case placeholder:tracking-normal placeholder:text-[#7A728F] focus:border-violet-500 focus:outline-none"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={joinCode.trim().length < 4}
+            className="h-11 px-5 rounded-2xl bg-violet-600 hover:bg-violet-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold whitespace-nowrap transition-colors"
+          >
+            Join Room
+          </button>
+        </form>
 
         {error && (
-          <div className="rounded-3xl bg-white dark:bg-[#110E1A] border border-amber-500/40 p-6 space-y-2">
-            <h3 className="font-display text-lg font-bold">
+          <div className="rounded-2xl bg-white dark:bg-[#141417] border border-amber-500/40 p-5 space-y-1">
+            <p className="text-sm font-semibold">
               {migrationRequired ? 'Live rooms are not ready yet' : 'Could not load Circles'}
-            </h3>
-            <p className="text-sm text-[#5D5375] dark:text-[#A89DC4] leading-relaxed">
+            </p>
+            <p className="text-xs text-[#64646F] dark:text-[#9CA3AF]">
               {migrationRequired
-                ? 'Online rooms are still being turned on. While you wait, browse and play the ready-to-play questions below.'
+                ? 'Online rooms are still being turned on. Check back soon.'
                 : error}
             </p>
           </div>
         )}
 
         {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 animate-pulse">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="h-44 rounded-3xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C]" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 animate-pulse">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="h-20 rounded-2xl bg-white dark:bg-[#141417] border border-[#E5E5EC] dark:border-[#26262C]"
+              />
             ))}
           </div>
         ) : (
           <>
             {myCircles.length > 0 && (
               <section className="space-y-3">
-                <h2 className="font-display text-xl font-bold tracking-tight">My Circles</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <h2 className="font-display text-base font-semibold">Your Circles</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {myCircles.map(renderCircleCard)}
                 </div>
               </section>
             )}
 
             <section className="space-y-3">
-              <div className="flex items-center justify-between gap-4">
-                <h2 className="font-display text-xl font-bold tracking-tight">Public Circles</h2>
-                <Link
-                  to="/circles/new"
-                  className="text-sm font-semibold text-violet-600 dark:text-pink-400 hover:underline whitespace-nowrap"
-                >
-                  Create one
-                </Link>
-              </div>
+              <h2 className="font-display text-base font-semibold">Public Circles</h2>
               {publicCircles.length === 0 ? (
-                <div className="rounded-3xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C] p-10 text-center">
-                  <Orbit className="h-8 w-8 mx-auto text-violet-500" aria-hidden="true" />
-                  <p className="mt-3 text-sm sm:text-base text-[#5D5375] dark:text-[#A89DC4] max-w-xs mx-auto">
-                    No active Circles. Create one and invite your friends.
+                <div className="rounded-2xl bg-white dark:bg-[#141417] border border-[#E5E5EC] dark:border-[#26262C] p-10 text-center">
+                  <p className="text-sm text-[#64646F] dark:text-[#9CA3AF]">
+                    No active public Circles right now.
                   </p>
                   <Link
                     to="/circles/new"
-                    className="mt-5 h-12 px-6 rounded-2xl hd-gradient-bg text-white text-sm font-bold inline-flex items-center gap-2"
+                    className="mt-4 h-10 px-5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold inline-flex items-center gap-1.5"
                   >
                     <Plus className="h-4 w-4" aria-hidden="true" />
                     <span>Create a Circle</span>
                   </Link>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {publicCircles.map(renderCircleCard)}
                 </div>
               )}
             </section>
           </>
         )}
-
-        <TruthOrDareBankPanel />
       </div>
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title={pendingDelete ? `Delete "${pendingDelete.name}"?` : 'Delete this room?'}
-        description="This permanently deletes the room and its round history for everyone. This cannot be undone."
+        description="This permanently deletes the room and its round history for everyone."
         confirmLabel="Delete room"
         destructive
         busy={deleting}

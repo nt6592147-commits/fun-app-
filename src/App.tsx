@@ -1,11 +1,18 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, type ReactElement } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { AuthProvider } from './contexts/AuthContext';
+import { FeatureFlagsProvider, useFeatureFlags } from './contexts/FeatureFlagsContext';
+import { FeedbackModalProvider } from './contexts/FeedbackModalContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PushServiceWorkerBridge } from './components/PushServiceWorkerBridge';
+import { NotificationOnboardingModal } from './components/NotificationOnboardingModal';
+import { PWAProvider } from './contexts/PWAContext';
+import { PWAInstallBanner } from './components/PWAInstallBanner';
+import { PWAUpdateBanner } from './components/PWAUpdateBanner';
+import type { MonthlyGameId } from './config/monthlyGames';
 
 const LandingPage = lazy(() =>
   import('./pages/LandingPage').then((m) => ({ default: m.LandingPage }))
@@ -15,6 +22,15 @@ const SignUpPage = lazy(() =>
 );
 const LoginPage = lazy(() =>
   import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const VerifyEmailPage = lazy(() =>
+  import('./pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage }))
+);
+const ResetPasswordPage = lazy(() =>
+  import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))
+);
+const UnsubscribePage = lazy(() =>
+  import('./pages/UnsubscribePage').then((m) => ({ default: m.UnsubscribePage }))
 );
 const UsernamePage = lazy(() =>
   import('./pages/UsernamePage').then((m) => ({ default: m.UsernamePage }))
@@ -42,6 +58,9 @@ const SafetyPage = lazy(() =>
 );
 const AdminDashboardPage = lazy(() =>
   import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+);
+const FeedbackPage = lazy(() =>
+  import('./pages/FeedbackPage').then((m) => ({ default: m.FeedbackPage }))
 );
 const PublicProfilePage = lazy(() =>
   import('./pages/PublicProfilePage').then((m) => ({ default: m.PublicProfilePage }))
@@ -117,17 +136,37 @@ function RouteSkeleton() {
   );
 }
 
+function FeatureGate({
+  featureId,
+  redirectTo = '/play',
+  children,
+}: {
+  featureId: MonthlyGameId;
+  redirectTo?: string;
+  children: ReactElement;
+}) {
+  const { isEnabled, loading } = useFeatureFlags();
+  if (loading) return <RouteSkeleton />;
+  return isEnabled(featureId) ? children : <Navigate to={redirectTo} replace />;
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
-        <AuthProvider>
-          <BrowserRouter>
-            <Suspense fallback={<RouteSkeleton />}>
-              <Routes>
+        <PWAProvider>
+          <AuthProvider>
+            <FeatureFlagsProvider>
+              <BrowserRouter>
+              <FeedbackModalProvider>
+              <Suspense fallback={<RouteSkeleton />}>
+                <Routes>
                 <Route path="/" element={<LandingPage />} />
                 <Route path="/signup" element={<SignUpPage />} />
                 <Route path="/login" element={<LoginPage />} />
+                <Route path="/verify-email" element={<VerifyEmailPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
+                <Route path="/unsubscribe" element={<UnsubscribePage />} />
                 <Route path="/safety" element={<SafetyPage />} />
                 <Route
                   path="/onboarding"
@@ -186,6 +225,14 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/feedback"
+                  element={
+                    <ProtectedRoute>
+                      <FeedbackPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="/admin"
                   element={
                     <ProtectedRoute requireAdmin requireUsername={false}>
@@ -204,57 +251,71 @@ export default function App() {
                 <Route
                   path="/games/hot-seat"
                   element={
-                    <ProtectedRoute>
-                      <HotSeatPage />
-                    </ProtectedRoute>
+                    <FeatureGate featureId="hot_seat">
+                      <ProtectedRoute>
+                        <HotSeatPage />
+                      </ProtectedRoute>
+                    </FeatureGate>
                   }
                 />
                 <Route
                   path="/games/this-or-that"
                   element={
-                    <ProtectedRoute>
-                      <ThisOrThatPage />
-                    </ProtectedRoute>
+                    <FeatureGate featureId="this_or_that">
+                      <ProtectedRoute>
+                        <ThisOrThatPage />
+                      </ProtectedRoute>
+                    </FeatureGate>
                   }
                 />
                 <Route
                   path="/games/sentences"
                   element={
-                    <ProtectedRoute>
-                      <CompleteSentencePage />
-                    </ProtectedRoute>
+                    <FeatureGate featureId="complete_sentence">
+                      <ProtectedRoute>
+                        <CompleteSentencePage />
+                      </ProtectedRoute>
+                    </FeatureGate>
                   }
                 />
                 <Route
                   path="/games/quiz"
                   element={
-                    <ProtectedRoute>
-                      <PersonalityQuizPage />
-                    </ProtectedRoute>
+                    <FeatureGate featureId="quiz">
+                      <ProtectedRoute>
+                        <PersonalityQuizPage />
+                      </ProtectedRoute>
+                    </FeatureGate>
                   }
                 />
                 <Route
                   path="/games/rate-me"
                   element={
-                    <ProtectedRoute>
-                      <RateMePage />
-                    </ProtectedRoute>
+                    <FeatureGate featureId="rate_me">
+                      <ProtectedRoute>
+                        <RateMePage />
+                      </ProtectedRoute>
+                    </FeatureGate>
                   }
                 />
                 <Route
                   path="/discover"
                   element={
-                    <ProtectedRoute>
-                      <DiscoverPage />
-                    </ProtectedRoute>
+                    <FeatureGate featureId="discover">
+                      <ProtectedRoute>
+                        <DiscoverPage />
+                      </ProtectedRoute>
+                    </FeatureGate>
                   }
                 />
                 <Route
                   path="/daily-drop"
                   element={
-                    <ProtectedRoute>
-                      <DailyDropPage />
-                    </ProtectedRoute>
+                    <FeatureGate featureId="daily_drop">
+                      <ProtectedRoute>
+                        <DailyDropPage />
+                      </ProtectedRoute>
+                    </FeatureGate>
                   }
                 />
                 <Route
@@ -284,12 +345,47 @@ export default function App() {
                 {/* Circles room links allow guests with nickname + invite code */}
                 <Route path="/circles/:code" element={<CircleRoomPage />} />
                 <Route path="/join/:code" element={<CircleRoomPage />} />
-                {/* Public no-signup game share links */}
-                <Route path="/hot-seat/:code" element={<PublicHotSeatPage />} />
-                <Route path="/poll/:code" element={<PublicPollPage />} />
-                <Route path="/sentence/:code" element={<PublicSentencePage />} />
-                <Route path="/quiz/:code" element={<PublicQuizPage />} />
-                <Route path="/rate/:code" element={<PublicRateMePage />} />
+                {/* Public no-signup game share links (admin-controlled feature releases) */}
+                <Route
+                  path="/hot-seat/:code"
+                  element={
+                    <FeatureGate featureId="hot_seat" redirectTo="/">
+                      <PublicHotSeatPage />
+                    </FeatureGate>
+                  }
+                />
+                <Route
+                  path="/poll/:code"
+                  element={
+                    <FeatureGate featureId="this_or_that" redirectTo="/">
+                      <PublicPollPage />
+                    </FeatureGate>
+                  }
+                />
+                <Route
+                  path="/sentence/:code"
+                  element={
+                    <FeatureGate featureId="complete_sentence" redirectTo="/">
+                      <PublicSentencePage />
+                    </FeatureGate>
+                  }
+                />
+                <Route
+                  path="/quiz/:code"
+                  element={
+                    <FeatureGate featureId="quiz" redirectTo="/">
+                      <PublicQuizPage />
+                    </FeatureGate>
+                  }
+                />
+                <Route
+                  path="/rate/:code"
+                  element={
+                    <FeatureGate featureId="rate_me" redirectTo="/">
+                      <PublicRateMePage />
+                    </FeatureGate>
+                  }
+                />
                 {/* Public anonymous profile & dedicated submission route */}
                 <Route path="/:username" element={<PublicProfilePage />} />
                 <Route path="/:username/send" element={<PublicProfilePage />} />
@@ -297,9 +393,15 @@ export default function App() {
               </Routes>
             </Suspense>
             <PushServiceWorkerBridge />
+            <NotificationOnboardingModal />
+            <PWAUpdateBanner />
+            <PWAInstallBanner />
             <OfflineIndicator />
-          </BrowserRouter>
-        </AuthProvider>
+              </FeedbackModalProvider>
+              </BrowserRouter>
+            </FeatureFlagsProvider>
+          </AuthProvider>
+        </PWAProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );

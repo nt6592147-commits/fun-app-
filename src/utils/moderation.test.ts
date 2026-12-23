@@ -103,6 +103,7 @@ test('computeMessageStats aggregates unread, favorites, responded, and 7-day tre
 test('formatRelativeTime formats minutes, hours, and days cleanly', () => {
   const now = new Date('2026-12-19T12:00:00Z');
   assert.equal(formatRelativeTime(new Date('2026-12-19T11:59:40Z'), now), 'Just now');
+  assert.equal(formatRelativeTime(new Date('2026-12-19T11:59:10Z'), now), 'Just now');
   assert.equal(formatRelativeTime(new Date('2026-12-19T11:45:00Z'), now), '15m ago');
   assert.equal(formatRelativeTime(new Date('2026-12-19T09:00:00Z'), now), '3h ago');
   assert.equal(formatRelativeTime(new Date('2026-12-17T12:00:00Z'), now), '2d ago');

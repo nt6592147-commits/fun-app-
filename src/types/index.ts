@@ -4,7 +4,13 @@ export type MessageCategory = 'question' | 'compliment' | 'confession' | 'genera
 
 export type MessageStatus = 'active' | 'flagged' | 'removed';
 
-export type NotificationType = 'new_message' | 'reaction' | 'response' | 'account' | 'moderation';
+export type NotificationType =
+  | 'new_message'
+  | 'reaction'
+  | 'response'
+  | 'account'
+  | 'moderation'
+  | 'circle_invite';
 
 export type ReportReason =
   | 'harassment'
@@ -158,5 +164,6 @@ export interface NotificationPreferences {
   notifyReaction: boolean;
   notifyResponse: boolean;
   notifyAccount: boolean;
+  notifyGameActivity?: boolean;
 }
 

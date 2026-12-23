@@ -8,6 +8,9 @@ import {
 } from '../utils/pushHelpers';
 
 const PROMPT_DISMISSED_KEY = 'hushdrop_push_prompt_dismissed';
+const ONBOARDING_SEEN_PREFIX = 'hushdrop_push_onboarding_seen_';
+const OPTED_OUT_PREFIX = 'hushdrop_push_opted_out_';
+const BANNER_DISMISSED_SESSION_KEY = 'hushdrop_push_banner_dismissed_session';
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   pushEnabled: true,
@@ -15,6 +18,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   notifyReaction: true,
   notifyResponse: true,
   notifyAccount: true,
+  notifyGameActivity: true,
 };
 
 export interface PushSupportInfo {
@@ -43,6 +47,7 @@ function mapPreferencesRow(row: Record<string, unknown> | undefined): Notificati
     notifyReaction: row.notify_reaction !== false,
     notifyResponse: row.notify_response !== false,
     notifyAccount: row.notify_account !== false,
+    notifyGameActivity: row.notify_game_activity !== false,
   };
 }
 
@@ -60,7 +65,7 @@ export function getPushSupportInfo(): PushSupportInfo {
       supported: false,
       permission: 'Notification' in window ? Notification.permission : 'unsupported',
       requiresIosInstall: true,
-      reason: 'On iPhone and iPad, add Hushdrop to your Home Screen first to enable notifications.',
+      reason: 'On iPhone and iPad, install Whisper on your Home Screen first so Web Push alerts can work.',
     };
   }
 
@@ -76,8 +81,8 @@ export function getPushSupportInfo(): PushSupportInfo {
       permission: 'unsupported',
       requiresIosInstall: false,
       reason: window.isSecureContext
-        ? 'This browser does not support Web Push notifications.'
-        : 'Push notifications require HTTPS.',
+        ? 'This browser does not support Web Push notifications. Try Chrome, Edge, Firefox, or Safari 16.4+.'
+        : 'Push notifications require a secure HTTPS connection.',
     };
   }
 
@@ -88,9 +93,45 @@ export function getPushSupportInfo(): PushSupportInfo {
   };
 }
 
+export function hasSeenNotificationOnboarding(userId: string): boolean {
+  try {
+    return localStorage.getItem(`${ONBOARDING_SEEN_PREFIX}${userId}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markNotificationOnboardingSeen(userId: string): void {
+  try {
+    localStorage.setItem(`${ONBOARDING_SEEN_PREFIX}${userId}`, '1');
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function isDeviceOptedOutByUser(userId: string): boolean {
+  try {
+    return localStorage.getItem(`${OPTED_OUT_PREFIX}${userId}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setDeviceOptedOutByUser(userId: string, optedOut: boolean): void {
+  try {
+    if (optedOut) {
+      localStorage.setItem(`${OPTED_OUT_PREFIX}${userId}`, '1');
+    } else {
+      localStorage.removeItem(`${OPTED_OUT_PREFIX}${userId}`);
+    }
+  } catch {
+    // Ignore storage issues
+  }
+}
+
 export function wasPushPromptDismissed(): boolean {
   try {
-    return localStorage.getItem(PROMPT_DISMISSED_KEY) === '1';
+    return sessionStorage.getItem(BANNER_DISMISSED_SESSION_KEY) === '1';
   } catch {
     return false;
   }
@@ -98,13 +139,14 @@ export function wasPushPromptDismissed(): boolean {
 
 export function dismissPushPrompt(): void {
   try {
+    sessionStorage.setItem(BANNER_DISMISSED_SESSION_KEY, '1');
     localStorage.setItem(PROMPT_DISMISSED_KEY, '1');
   } catch {
     // Ignore storage issues
   }
 }
 
-async function getActiveVapidPublicKey(): Promise<string> {
+export async function getActiveVapidPublicKey(): Promise<string> {
   const fromEnv = String(import.meta.env.VITE_VAPID_PUBLIC_KEY || '').trim();
   if (fromEnv && !/^(YOUR_|MY_|<)/i.test(fromEnv)) {
     return fromEnv;
@@ -143,37 +185,10 @@ async function getReadyServiceWorker(): Promise<ServiceWorkerRegistration> {
   if (existing) {
     return navigator.serviceWorker.ready;
   }
-  throw new Error('App service worker is not active yet. Build and open Hushdrop over HTTPS to enable push notifications.');
+  throw new Error('Whisper background service is still starting up. Refresh the page and try again.');
 }
 
-export async function subscribeCurrentDevice(): Promise<PushSubscriptionRecord> {
-  const support = getPushSupportInfo();
-  if (!support.supported) {
-    throw new Error(support.reason || 'Push notifications are not supported on this device.');
-  }
-  if (!isSupabaseConfigured) {
-    throw new Error('Supabase must be configured before enabling push notifications.');
-  }
-
-  if (Notification.permission === 'denied') {
-    throw new Error('Notifications are blocked in your browser settings. Allow notifications for this site to turn them on.');
-  }
-
-  const publicKey = await getActiveVapidPublicKey();
-  if (!publicKey) {
-    throw new Error('Push notifications are not configured on the server yet (missing VAPID public key).');
-  }
-
-  const permission =
-    Notification.permission === 'granted'
-      ? 'granted'
-      : await Notification.requestPermission();
-
-  if (permission !== 'granted') {
-    dismissPushPrompt();
-    throw new Error('Notification permission was not granted.');
-  }
-
+async function registerExistingOrNewSubscription(publicKey: string): Promise<PushSubscriptionRecord> {
   const registration = await getReadyServiceWorker();
   let subscription = await registration.pushManager.getSubscription();
 
@@ -213,6 +228,70 @@ export async function subscribeCurrentDevice(): Promise<PushSubscriptionRecord> 
   }
 
   return mapDeviceRow(res.data.subscription);
+}
+
+/**
+ * Explicitly enables push notifications after a user taps "Enable Notifications".
+ * Requests browser permission ONLY when permission is 'default'.
+ */
+export async function subscribeCurrentDevice(userId?: string): Promise<PushSubscriptionRecord> {
+  const support = getPushSupportInfo();
+  if (!support.supported) {
+    throw new Error(support.reason || 'Push notifications are not supported on this device.');
+  }
+  if (!isSupabaseConfigured) {
+    throw new Error('Supabase must be configured before enabling push notifications.');
+  }
+
+  if (Notification.permission === 'denied') {
+    throw new Error('Notifications are blocked in your browser settings. Follow the steps below to allow them.');
+  }
+
+  const publicKey = await getActiveVapidPublicKey();
+  if (!publicKey) {
+    throw new Error('Push notifications are not configured on the server yet (missing VAPID public key).');
+  }
+
+  const permission =
+    Notification.permission === 'granted'
+      ? 'granted'
+      : await Notification.requestPermission();
+
+  if (userId) {
+    markNotificationOnboardingSeen(userId);
+  }
+
+  if (permission !== 'granted') {
+    dismissPushPrompt();
+    throw new Error('Notification permission was not granted.');
+  }
+
+  if (userId) {
+    setDeviceOptedOutByUser(userId, false);
+  }
+
+  return registerExistingOrNewSubscription(publicKey);
+}
+
+/**
+ * Silently registers/syncs this device when browser permission is ALREADY granted,
+ * without showing any permission popup or disturbing the active user session.
+ */
+export async function syncPushSubscriptionIfGranted(userId: string): Promise<PushSubscriptionRecord | null> {
+  if (!userId || !isSupabaseConfigured) return null;
+  if (isDeviceOptedOutByUser(userId)) return null;
+  const support = getPushSupportInfo();
+  if (!support.supported || support.permission !== 'granted') return null;
+
+  try {
+    const publicKey = await getActiveVapidPublicKey();
+    if (!publicKey) return null;
+    const saved = await registerExistingOrNewSubscription(publicKey);
+    markNotificationOnboardingSeen(userId);
+    return saved;
+  } catch {
+    return null;
+  }
 }
 
 export async function unsubscribeCurrentDevice(): Promise<void> {

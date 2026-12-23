@@ -2,41 +2,29 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ChevronDown, ChevronUp, Loader2, Sparkles } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
+import { useAuth } from '../contexts/AuthContext';
 import { createCircle } from '../services/circlesService';
-import { CIRCLE_EMOJIS, CIRCLE_THEMES } from '../utils/circles';
-import type { CircleGameMode, CircleIntensity, CircleTheme } from '../types/circles';
-
-const GAME_OPTIONS: { id: CircleGameMode; label: string }[] = [
-  { id: 'truth_or_dare', label: 'Truth or Dare' },
-  { id: 'ai_surprise', label: 'Surprise Mix' },
-  { id: 'truth_only', label: 'Truth Only' },
-  { id: 'dare_only', label: 'Dare Only' },
-];
+import { buildDefaultRoomName, CIRCLE_EMOJIS } from '../utils/circles';
+import type { CircleGameMode, CircleIntensity } from '../types/circles';
 
 export function CreateCirclePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { profile } = useAuth();
 
-  const initialMode = (searchParams.get('mode') || 'truth_or_dare') as CircleGameMode;
   const initialIntensity = (searchParams.get('intensity') || 'spicy') as CircleIntensity;
+  const fallbackName = buildDefaultRoomName(profile?.displayName || profile?.username);
 
   const [name, setName] = useState('');
-  const [gameMode, setGameMode] = useState<CircleGameMode>(
-    ['truth_only', 'dare_only', 'truth_or_dare', 'ai_surprise'].includes(initialMode)
-      ? initialMode
-      : 'truth_or_dare'
-  );
+  const gameMode: CircleGameMode = 'truth_or_dare';
   const [showMore, setShowMore] = useState(false);
 
-  // Optional advanced settings with sensible defaults
+  // Sensible defaults — advanced options stay neatly collapsed
   const [description, setDescription] = useState('');
   const [avatarEmoji, setAvatarEmoji] = useState('🔥');
-  const [theme, setTheme] = useState<CircleTheme>('electric');
   const [isPublic, setIsPublic] = useState(false);
   const [password, setPassword] = useState('');
-  const [minPlayers, setMinPlayers] = useState(
-    initialMode === 'truth_only' || initialMode === 'dare_only' ? 2 : 4
-  );
+  const [minPlayers, setMinPlayers] = useState(4);
   const [maxPlayers, setMaxPlayers] = useState(8);
   const [maxRounds, setMaxRounds] = useState(10);
   const [turnDurationSec, setTurnDurationSec] = useState(60);
@@ -56,9 +44,9 @@ export function CreateCirclePage() {
     setSubmitting(true);
     try {
       const snapshot = await createCircle({
-        name: name.trim(),
+        name: name.trim() || fallbackName,
         description: description.trim(),
-        theme,
+        theme: 'electric',
         avatarEmoji,
         isPublic,
         password: password.trim(),
@@ -75,7 +63,7 @@ export function CreateCirclePage() {
       });
       navigate(`/circles/${snapshot.circle.roomCode}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create Circle.');
+      setError(err instanceof Error ? err.message : 'Could not create your room.');
     } finally {
       setSubmitting(false);
     }
@@ -83,11 +71,11 @@ export function CreateCirclePage() {
 
   return (
     <AppShell
-      title="Create a Circle"
+      title="New Truth or Dare"
       actions={
         <Link
           to="/circles"
-          className="h-10 px-3.5 rounded-xl border border-[#E5DCF7] dark:border-[#28203C] bg-white dark:bg-[#110E1A] text-sm font-medium inline-flex items-center gap-1.5"
+          className="h-9 px-3.5 rounded-xl border border-[#E7E2F2] dark:border-[#2A2440] bg-white dark:bg-[#161321] text-sm font-medium inline-flex items-center gap-1.5"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           <span>Back</span>
@@ -96,59 +84,93 @@ export function CreateCirclePage() {
     >
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="max-w-xl mx-auto rounded-3xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C] p-6 sm:p-7 space-y-5"
+        className="max-w-lg mx-auto rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] shadow-[0_18px_50px_-24px_rgba(124,58,237,0.22)] p-6 sm:p-7 space-y-5"
       >
+        <div className="flex items-center gap-3.5">
+          <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-violet-600 to-pink-500 text-white flex items-center justify-center text-2xl shrink-0 shadow-sm">
+            {avatarEmoji}
+          </div>
+          <div>
+            <h2 className="font-display text-lg font-bold leading-tight">Start a live table</h2>
+            <p className="text-xs text-[#5F5872] dark:text-[#A9A2BD]">
+              Create the room first, then invite friends by link or username.
+            </p>
+          </div>
+        </div>
+
         <label className="block">
-          <span className="text-sm font-semibold">Circle name</span>
+          <span className="text-sm font-semibold">Room name (optional)</span>
           <input
             type="text"
-            required
-            minLength={2}
             maxLength={60}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Friday Night"
-            className="mt-2 w-full h-12 rounded-2xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-4 text-base focus:border-violet-500 focus:outline-none"
+            placeholder={fallbackName}
+            className="mt-1.5 w-full h-12 rounded-2xl border border-[#DDD5EC] dark:border-[#2F2847] bg-[#F8F6FC] dark:bg-[#100D19] px-4 text-sm focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 focus:outline-none"
           />
+          <span className="mt-1 block text-xs text-[#6F6882] dark:text-[#9890AE]">
+            Leave blank to use &ldquo;{fallbackName}&rdquo;.
+          </span>
         </label>
 
-        <div>
-          <span className="text-sm font-semibold">Game</span>
-          <div className="mt-2 grid grid-cols-2 gap-2.5">
-            {GAME_OPTIONS.map((opt) => (
+        {/* Quick vibe selector */}
+        <div className="space-y-2">
+          <span className="text-sm font-semibold block">Vibe</span>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: 'mild', label: 'Easy', accent: 'bg-sky-50 border-sky-300 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/40 dark:text-sky-200' },
+                { id: 'spicy', label: 'Bold', accent: 'bg-pink-50 border-pink-300 text-pink-700 dark:bg-pink-500/15 dark:border-pink-500/40 dark:text-pink-200' },
+                { id: 'extreme', label: 'Wild', accent: 'bg-violet-50 border-violet-300 text-violet-700 dark:bg-violet-500/15 dark:border-violet-500/40 dark:text-violet-200' },
+              ] as const
+            ).map((opt) => (
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => {
-                  setGameMode(opt.id);
-                  if (opt.id === 'truth_or_dare' && minPlayers < 4) setMinPlayers(4);
-                }}
-                className={`h-12 px-4 rounded-2xl border text-sm font-semibold transition-colors ${
-                  gameMode === opt.id
-                    ? 'border-violet-500 bg-violet-500/15 text-violet-700 dark:text-white'
-                    : 'border-[#E5DCF7] dark:border-[#28203C] text-[#5D5375] dark:text-[#A89DC4] hover:bg-[#F2ECFF] dark:hover:bg-[#191426]'
+                onClick={() => setIntensity(opt.id)}
+                className={`h-11 rounded-2xl border text-sm font-semibold transition-all ${
+                  intensity === opt.id
+                    ? opt.accent
+                    : 'border-[#E7E2F2] dark:border-[#2A2440] text-[#5F5872] dark:text-[#A9A2BD] hover:border-violet-300'
                 }`}
               >
                 {opt.label}
               </button>
             ))}
           </div>
-          {gameMode === 'truth_or_dare' && (
-            <p className="mt-2 text-xs text-[#5D5375] dark:text-[#A89DC4]">
-              Traditional bottle spin uses at least 4 players around the circle.
-            </p>
-          )}
         </div>
 
+        {error && (
+          <p
+            role="alert"
+            className="rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 px-4 py-3 text-sm font-medium text-rose-700 dark:text-rose-300"
+          >
+            {error}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full h-12 rounded-2xl bg-gradient-to-r from-violet-600 to-pink-500 hover:from-violet-500 hover:to-pink-400 text-white text-base font-bold inline-flex items-center justify-center gap-2 transition-all shadow-sm disabled:opacity-60"
+        >
+          {submitting ? (
+            <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+          ) : (
+            <Sparkles className="h-5 w-5" aria-hidden="true" />
+          )}
+          <span>{submitting ? 'Creating room...' : 'Create Room'}</span>
+        </button>
+
         {/* Optional collapsed advanced settings */}
-        <div className="pt-1 border-t border-[#EFEAF8] dark:border-[#211A33]">
+        <div className="pt-2 border-t border-[#ECE7F6] dark:border-[#2A2440]">
           <button
             type="button"
             aria-expanded={showMore}
             onClick={() => setShowMore((v) => !v)}
-            className="w-full h-11 flex items-center justify-between text-sm font-semibold text-[#5D5375] dark:text-[#A89DC4] hover:text-[#120D21] dark:hover:text-white transition-colors"
+            className="w-full h-10 flex items-center justify-between text-xs font-semibold text-[#5F5872] dark:text-[#A9A2BD] hover:text-violet-600 dark:hover:text-violet-300 transition-colors"
           >
-            <span>More settings</span>
+            <span>Advanced settings</span>
             {showMore ? (
               <ChevronUp className="h-4 w-4" aria-hidden="true" />
             ) : (
@@ -157,111 +179,75 @@ export function CreateCirclePage() {
           </button>
 
           {showMore && (
-            <div className="mt-4 space-y-5">
+            <div className="mt-4 space-y-4">
               <label className="block">
-                <span className="text-sm font-semibold">Description</span>
+                <span className="text-xs font-semibold text-[#5F5872] dark:text-[#A9A2BD]">Description</span>
                 <input
                   type="text"
                   maxLength={220}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Optional"
-                  className="mt-1.5 w-full h-11 rounded-2xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-4 text-sm focus:border-violet-500 focus:outline-none"
+                  placeholder="Optional note for friends"
+                  className="mt-1.5 w-full h-11 rounded-2xl border border-[#DDD5EC] dark:border-[#2F2847] bg-[#F8F6FC] dark:bg-[#100D19] px-4 text-sm focus:border-violet-500 focus:outline-none"
                 />
               </label>
 
-              <label className="block">
-                <span className="text-sm font-semibold">Question level</span>
-                <select
-                  value={intensity}
-                  onChange={(e) => setIntensity(e.target.value as CircleIntensity)}
-                  className="mt-1.5 w-full h-11 rounded-2xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-4 text-sm"
-                >
-                  <option value="mild">Easy</option>
-                  <option value="spicy">Bold</option>
-                  <option value="extreme">Wild</option>
-                </select>
-              </label>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <span className="text-xs font-semibold text-[#5D5375] dark:text-[#A89DC4]">Icon</span>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {CIRCLE_EMOJIS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => setAvatarEmoji(emoji)}
-                        className={`h-11 w-11 rounded-xl border text-xl transition-colors ${
-                          avatarEmoji === emoji
-                            ? 'border-violet-500 bg-violet-500/20'
-                            : 'border-[#E5DCF7] dark:border-[#28203C]'
-                        }`}
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <span className="text-xs font-semibold text-[#5D5375] dark:text-[#A89DC4]">Theme</span>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {CIRCLE_THEMES.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setTheme(t.id)}
-                        className={`h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 ${
-                          theme === t.id
-                            ? 'border-violet-500 bg-violet-500/15 text-violet-700 dark:text-white'
-                            : 'border-[#E5DCF7] dark:border-[#28203C] text-[#5D5375] dark:text-[#A89DC4]'
-                        }`}
-                      >
-                        <span className={`h-3 w-3 rounded-full bg-gradient-to-br ${t.gradient}`} />
-                        <span>{t.label.split(' ')[0]}</span>
-                      </button>
-                    ))}
-                  </div>
+              <div>
+                <span className="text-xs font-semibold text-[#5F5872] dark:text-[#A9A2BD]">Room icon</span>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {CIRCLE_EMOJIS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => setAvatarEmoji(emoji)}
+                      className={`h-10 w-10 rounded-xl border text-lg transition-colors ${
+                        avatarEmoji === emoji
+                          ? 'border-violet-500 bg-violet-100 dark:bg-violet-500/20'
+                          : 'border-[#E7E2F2] dark:border-[#2A2440]'
+                      }`}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
                 </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <label className="block">
-                  <span className="text-xs font-semibold text-[#5D5375] dark:text-[#A89DC4]">Min</span>
+                  <span className="text-xs font-semibold text-[#5F5872] dark:text-[#A9A2BD]">Min</span>
                   <input
                     type="number"
                     min={2}
                     max={20}
                     value={minPlayers}
                     onChange={(e) => setMinPlayers(Number(e.target.value))}
-                    className="mt-1 w-full h-11 rounded-xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-3 text-sm tabular-nums"
+                    className="mt-1 w-full h-10 rounded-xl border border-[#DDD5EC] dark:border-[#2F2847] bg-[#F8F6FC] dark:bg-[#100D19] px-3 text-sm tabular-nums"
                   />
                 </label>
                 <label className="block">
-                  <span className="text-xs font-semibold text-[#5D5375] dark:text-[#A89DC4]">Max</span>
+                  <span className="text-xs font-semibold text-[#5F5872] dark:text-[#A9A2BD]">Max</span>
                   <input
                     type="number"
                     min={2}
                     max={20}
                     value={maxPlayers}
                     onChange={(e) => setMaxPlayers(Number(e.target.value))}
-                    className="mt-1 w-full h-11 rounded-xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-3 text-sm tabular-nums"
+                    className="mt-1 w-full h-10 rounded-xl border border-[#DDD5EC] dark:border-[#2F2847] bg-[#F8F6FC] dark:bg-[#100D19] px-3 text-sm tabular-nums"
                   />
                 </label>
                 <label className="block">
-                  <span className="text-xs font-semibold text-[#5D5375] dark:text-[#A89DC4]">Rounds</span>
+                  <span className="text-xs font-semibold text-[#5F5872] dark:text-[#A9A2BD]">Rounds</span>
                   <input
                     type="number"
                     min={1}
                     max={50}
                     value={maxRounds}
                     onChange={(e) => setMaxRounds(Number(e.target.value))}
-                    className="mt-1 w-full h-11 rounded-xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-3 text-sm tabular-nums"
+                    className="mt-1 w-full h-10 rounded-xl border border-[#DDD5EC] dark:border-[#2F2847] bg-[#F8F6FC] dark:bg-[#100D19] px-3 text-sm tabular-nums"
                   />
                 </label>
                 <label className="block">
-                  <span className="text-xs font-semibold text-[#5D5375] dark:text-[#A89DC4]">Timer (s)</span>
+                  <span className="text-xs font-semibold text-[#5F5872] dark:text-[#A9A2BD]">Timer (s)</span>
                   <input
                     type="number"
                     min={15}
@@ -269,41 +255,41 @@ export function CreateCirclePage() {
                     step={15}
                     value={turnDurationSec}
                     onChange={(e) => setTurnDurationSec(Number(e.target.value))}
-                    className="mt-1 w-full h-11 rounded-xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-3 text-sm tabular-nums"
+                    className="mt-1 w-full h-10 rounded-xl border border-[#DDD5EC] dark:border-[#2F2847] bg-[#F8F6FC] dark:bg-[#100D19] px-3 text-sm tabular-nums"
                   />
                 </label>
               </div>
 
               <label className="block">
-                <span className="text-xs font-semibold text-[#5D5375] dark:text-[#A89DC4]">Password (optional)</span>
+                <span className="text-xs font-semibold text-[#5F5872] dark:text-[#A9A2BD]">Room password (optional)</span>
                 <input
                   type="password"
                   maxLength={64}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Leave blank for open link"
-                  className="mt-1 w-full h-11 rounded-2xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-4 text-sm focus:border-violet-500 focus:outline-none"
+                  placeholder="Leave blank for link-only access"
+                  className="mt-1 w-full h-10 rounded-2xl border border-[#DDD5EC] dark:border-[#2F2847] bg-[#F8F6FC] dark:bg-[#100D19] px-4 text-sm focus:border-violet-500 focus:outline-none"
                 />
               </label>
 
               <div className="space-y-2">
                 {[
-                  { label: 'Public Circle', checked: isPublic, onChange: setIsPublic },
+                  { label: 'List in public rooms', checked: isPublic, onChange: setIsPublic },
                   { label: 'Auto-picked questions', checked: aiEnabled, onChange: setAiEnabled },
                   { label: 'Allow late join', checked: allowLateJoin, onChange: setAllowLateJoin },
                   { label: 'Allow spectators', checked: allowSpectators, onChange: setAllowSpectators },
-                  { label: 'Approve before joining', checked: requireApproval, onChange: setRequireApproval },
+                  { label: 'Approve players before joining', checked: requireApproval, onChange: setRequireApproval },
                 ].map((item) => (
                   <label
                     key={item.label}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5DCF7] dark:border-[#28203C] bg-[#FAF8FF] dark:bg-[#090710] px-4 py-3 cursor-pointer"
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-[#E7E2F2] dark:border-[#2A2440] bg-[#F8F6FC] dark:bg-[#100D19] px-4 py-2.5 cursor-pointer"
                   >
                     <span className="text-sm font-medium">{item.label}</span>
                     <input
                       type="checkbox"
                       checked={item.checked}
                       onChange={(e) => item.onChange(e.target.checked)}
-                      className="h-5 w-5 accent-violet-600 rounded"
+                      className="h-4 w-4 accent-violet-600 rounded"
                     />
                   </label>
                 ))}
@@ -311,23 +297,6 @@ export function CreateCirclePage() {
             </div>
           )}
         </div>
-
-        {error && (
-          <p role="alert" className="text-sm font-medium text-rose-500">{error}</p>
-        )}
-
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full h-13 rounded-2xl hd-gradient-bg hover:opacity-95 text-white text-base font-bold inline-flex items-center justify-center gap-2 transition-opacity disabled:opacity-60"
-        >
-          {submitting ? (
-            <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-          ) : (
-            <Sparkles className="h-5 w-5" aria-hidden="true" />
-          )}
-          <span>{submitting ? 'Creating...' : 'Create Circle'}</span>
-        </button>
       </form>
     </AppShell>
   );

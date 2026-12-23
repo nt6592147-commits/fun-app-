@@ -19,7 +19,7 @@ export interface GameGuide {
 export const GAME_GUIDES: Record<Exclude<IntroKey, 'platform_tour'>, GameGuide> = {
   circles: {
     key: 'circles',
-    title: 'HushDrop Circles',
+    title: 'Whisper Circles',
     summary: 'Create a room, invite your friends, and play together.',
     players: '4+ players for bottle-spin Truth or Dare',
     steps: [
@@ -174,14 +174,14 @@ export const PLATFORM_INTRO_SLIDES: PlatformIntroSlide[] = [
   {
     id: 'welcome',
     badge: 'Welcome',
-    title: 'Welcome to HushDrop. Your space to connect, play, and have fun.',
+    title: 'Welcome to Whisper. Your space to connect, play, and have fun.',
     description: 'Everything sits inside three simple spaces: Connect, Play, and Hang Out.',
     group: 'Overview',
   },
   {
     id: 'drops',
     badge: 'Connect',
-    title: 'Anonymous Drops',
+    title: 'Anonymous Whispers',
     description: 'Share your link and receive anonymous messages.',
     group: 'Connect',
   },

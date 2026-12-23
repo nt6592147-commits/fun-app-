@@ -4,7 +4,6 @@ import {
   CheckCheck,
   Circle,
   Flag,
-  HelpCircle,
   Inbox as InboxIcon,
   MoreHorizontal,
   Reply,
@@ -12,6 +11,7 @@ import {
   Share2,
   Star,
   Trash2,
+  X,
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -52,16 +52,24 @@ export function InboxPage() {
     };
   }, [openMenuId]);
 
-  const unreadCount = useMemo(() => messages.filter((m) => !m.isRead).length, [messages]);
-  const favCount = useMemo(() => messages.filter((m) => m.isFavorite).length, [messages]);
-  const repliedCount = useMemo(() => messages.filter((m) => Boolean(m.responseText)).length, [messages]);
+  const counts = useMemo(() => {
+    let unread = 0;
+    let favorites = 0;
+    let replied = 0;
+    for (const m of messages) {
+      if (!m.isRead) unread += 1;
+      if (m.isFavorite) favorites += 1;
+      if (m.responseText && m.responseText.trim().length > 0) replied += 1;
+    }
+    return { all: messages.length, unread, favorites, replied };
+  }, [messages]);
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     return messages.filter((msg) => {
       if (filter === 'unread' && msg.isRead) return false;
       if (filter === 'favorites' && !msg.isFavorite) return false;
-      if (filter === 'replied' && !msg.responseText) return false;
+      if (filter === 'replied' && (!msg.responseText || !msg.responseText.trim())) return false;
       if (term) {
         return (
           msg.content.toLowerCase().includes(term) ||
@@ -95,172 +103,276 @@ export function InboxPage() {
   };
 
   const tabs: { id: InboxFilter; label: string; count: number }[] = [
-    { id: 'all', label: 'All', count: messages.length },
-    { id: 'unread', label: 'Unread', count: unreadCount },
-    { id: 'favorites', label: 'Saved', count: favCount },
-    { id: 'replied', label: 'Replied', count: repliedCount },
+    { id: 'all', label: 'All', count: counts.all },
+    { id: 'unread', label: 'Unread', count: counts.unread },
+    { id: 'favorites', label: 'Saved', count: counts.favorites },
+    { id: 'replied', label: 'Replied', count: counts.replied },
   ];
+
+  const emptyStateCopy = (() => {
+    if (messages.length === 0) {
+      return {
+        title: 'Your inbox is quiet for now',
+        body: 'Share your Whisper Link on WhatsApp or Instagram to start receiving honest anonymous messages.',
+        action: 'share' as const,
+      };
+    }
+    if (search.trim()) {
+      return {
+        title: 'No matches found',
+        body: `Nothing matched "${search.trim()}". Try a different keyword.`,
+        action: 'clear' as const,
+      };
+    }
+    if (filter === 'unread') {
+      return {
+        title: 'You’re all caught up',
+        body: 'Every anonymous message has been read.',
+        action: 'all' as const,
+      };
+    }
+    if (filter === 'favorites') {
+      return {
+        title: 'No saved messages yet',
+        body: 'Tap the menu on any message and choose Save to keep favorites handy.',
+        action: 'all' as const,
+      };
+    }
+    if (filter === 'replied') {
+      return {
+        title: 'No replies yet',
+        body: 'Open any message to write a reply and share a custom card.',
+        action: 'all' as const,
+      };
+    }
+    return {
+      title: 'No messages here',
+      body: 'Check back soon for new whispers.',
+      action: 'all' as const,
+    };
+  })();
 
   return (
     <AppShell title="Inbox">
-      <div ref={menuContainerRef} className="max-w-3xl mx-auto space-y-5">
-        {/* Filter Bar & Search */}
+      <div ref={menuContainerRef} className="space-y-5">
+        {/* Filter Tabs + Search */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div
             role="tablist"
             aria-label="Filter inbox messages"
-            className="flex items-center gap-1 p-1 rounded-2xl bg-[#EFEAF8] dark:bg-[#141020] border border-transparent dark:border-[#28203C] self-start overflow-x-auto max-w-full"
+            className="flex items-center gap-1 p-1 rounded-2xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] self-start overflow-x-auto max-w-full"
           >
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                role="tab"
-                aria-selected={filter === tab.id}
-                type="button"
-                onClick={() => setFilter(tab.id)}
-                className={`h-10 px-3.5 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap tabular-nums ${
-                  filter === tab.id
-                    ? 'bg-white dark:bg-[#241B3B] text-[#120D21] dark:text-white shadow-xs'
-                    : 'text-[#5D5375] dark:text-[#A89DC4] hover:text-[#120D21] dark:hover:text-white'
-                }`}
-              >
-                {tab.label} ({tab.count})
-              </button>
-            ))}
+            {tabs.map((tab) => {
+              const active = filter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  role="tab"
+                  aria-selected={active}
+                  type="button"
+                  onClick={() => setFilter(tab.id)}
+                  className={`h-9 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap inline-flex items-center gap-1.5 tabular-nums ${
+                    active
+                      ? 'bg-gradient-to-r from-violet-600 to-pink-500 text-white shadow-xs'
+                      : 'text-[#5F5872] dark:text-[#A9A2BD] hover:text-[#151326] dark:hover:text-[#F5F3FF]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.count > 0 && (
+                    <span
+                      className={`text-[11px] font-mono ${
+                        active ? 'text-white/90' : 'text-[#86809E] dark:text-[#7D7596]'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
-          <label className="relative flex-1 sm:max-w-xs">
-            <span className="sr-only">Search inbox</span>
-            <Search className="h-4 w-4 text-[#5D5375] dark:text-[#A89DC4] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="relative sm:w-60">
+            <label htmlFor="inbox-search" className="sr-only">
+              Search inbox
+            </label>
+            <Search
+              className="h-4 w-4 text-violet-500/80 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
             <input
+              id="inbox-search"
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search"
-              className="w-full h-11 pl-11 pr-4 rounded-2xl border border-[#E5DCF7] dark:border-[#28203C] bg-white dark:bg-[#110E1A] text-sm focus:border-violet-500 focus:outline-none"
+              placeholder="Search messages..."
+              className="w-full h-11 pl-10 pr-9 rounded-2xl border border-[#E7E2F2] dark:border-[#2A2440] bg-white dark:bg-[#161321] text-sm focus:border-violet-500 focus:ring-2 focus:ring-violet-500/15 focus:outline-none"
             />
-          </label>
+            {search && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearch('')}
+                className="h-7 w-7 rounded-lg absolute right-2 top-1/2 -translate-y-1/2 text-[#6F6882] hover:text-[#151326] dark:hover:text-white inline-flex items-center justify-center"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Message List */}
         {filtered.length === 0 ? (
-          <div className="rounded-3xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C] px-6 py-14 text-center">
-            <div className="mx-auto h-14 w-14 rounded-2xl bg-violet-500/12 dark:bg-violet-500/18 text-violet-600 dark:text-pink-400 flex items-center justify-center">
-              <InboxIcon className="h-7 w-7" aria-hidden="true" />
+          <div className="rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] px-6 py-14 text-center space-y-3">
+            <div className="h-12 w-12 mx-auto rounded-2xl bg-violet-100 dark:bg-violet-500/15 text-violet-600 dark:text-violet-300 flex items-center justify-center">
+              <InboxIcon className="h-6 w-6" aria-hidden="true" />
             </div>
-            <p className="mt-4 text-sm sm:text-base text-[#5D5375] dark:text-[#A89DC4] max-w-xs mx-auto leading-relaxed">
-              {messages.length === 0
-                ? 'No messages yet. Share your link to get started.'
-                : 'No matching messages.'}
-            </p>
-            {messages.length === 0 && (
+            <div className="space-y-1 max-w-xs mx-auto">
+              <p className="font-display text-base font-bold text-[#151326] dark:text-[#F5F3FF]">
+                {emptyStateCopy.title}
+              </p>
+              <p className="text-sm text-[#6F6882] dark:text-[#9890AE]">{emptyStateCopy.body}</p>
+            </div>
+            {emptyStateCopy.action === 'share' && (
               <Link
                 to="/dashboard"
-                className="mt-6 inline-flex items-center justify-center h-12 px-6 rounded-2xl hd-gradient-bg text-white text-sm font-bold"
+                className="mt-2 inline-flex items-center justify-center h-11 px-5 rounded-2xl bg-gradient-to-r from-violet-600 to-pink-500 hover:from-violet-500 hover:to-pink-400 text-white text-sm font-semibold transition-all shadow-sm"
               >
-                Get your link
+                Share your link
               </Link>
+            )}
+            {emptyStateCopy.action === 'clear' && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="mt-2 inline-flex items-center justify-center h-10 px-4 rounded-xl border border-[#DDD5EC] dark:border-[#2F2847] text-sm font-semibold hover:bg-[#F6F3FC] dark:hover:bg-[#1E1930] transition-colors"
+              >
+                Clear search
+              </button>
+            )}
+            {emptyStateCopy.action === 'all' && (
+              <button
+                type="button"
+                onClick={() => setFilter('all')}
+                className="mt-2 inline-flex items-center justify-center h-10 px-4 rounded-xl border border-[#DDD5EC] dark:border-[#2F2847] text-sm font-semibold hover:bg-[#F6F3FC] dark:hover:bg-[#1E1930] transition-colors"
+              >
+                View all messages
+              </button>
             )}
           </div>
         ) : (
           <div className="space-y-3">
-            <p className="text-xs text-[#5D5375] dark:text-[#A89DC4] px-1">
-              Tap Reply to answer, or Share to post a card.
-            </p>
-            {filtered.map((msg) => {
+            {filtered.map((msg, idx) => {
               const menuOpen = openMenuId === msg.id;
+              const openUpward = idx > 0 && idx >= filtered.length - 2;
+              const hasReply = Boolean(msg.responseText && msg.responseText.trim().length > 0);
               return (
                 <article
                   key={msg.id}
-                  className={`rounded-3xl bg-white dark:bg-[#110E1A] border p-5 sm:p-6 transition-colors ${
+                  className={`relative rounded-3xl bg-white dark:bg-[#161321] border p-5 transition-all ${
                     !msg.isRead
-                      ? 'border-violet-500/65 dark:border-pink-500/55'
-                      : 'border-[#E5DCF7] dark:border-[#28203C]'
+                      ? 'border-violet-300 dark:border-violet-500/45 shadow-[0_10px_28px_-20px_rgba(124,58,237,0.45)]'
+                      : 'border-[#E7E2F2] dark:border-[#2A2440]'
                   }`}
                 >
-                  <p className="text-base sm:text-lg leading-relaxed">{msg.content}</p>
-                  {msg.responseText && (
-                    <p className="mt-3 text-sm text-[#5D5375] dark:text-[#C0B6DA] rounded-2xl bg-[#F4F0FC] dark:bg-[#191426] px-4 py-2.5">
-                      <span className="font-semibold text-violet-600 dark:text-pink-400">You: </span>
-                      {msg.responseText}
-                    </p>
-                  )}
-                  <p className="mt-3 text-xs text-[#5D5375] dark:text-[#A89DC4]">
-                    {formatRelativeTime(msg.createdAt)}
-                    {!msg.isRead ? ' · New' : ''}
-                    {msg.isFavorite ? ' · Saved' : ''}
-                    {msg.isReported ? ' · Reported' : ''}
-                  </p>
+                  <div className="flex items-start justify-between gap-3">
+                    <Link
+                      to={`/messages/${msg.id}`}
+                      className={`text-base leading-relaxed flex-1 min-w-0 hover:text-violet-700 dark:hover:text-violet-300 transition-colors ${
+                        !msg.isRead
+                          ? 'font-semibold text-[#151326] dark:text-[#F5F3FF]'
+                          : 'font-normal text-[#2D283E] dark:text-[#E7E4F3]'
+                      }`}
+                    >
+                      {msg.content}
+                    </Link>
+                    {!msg.isRead && (
+                      <span
+                        className="h-2.5 w-2.5 rounded-full bg-gradient-to-br from-violet-600 to-pink-500 shrink-0 mt-2"
+                        aria-label="Unread"
+                      />
+                    )}
+                  </div>
 
-                  {/* Prioritized Actions: Reply, React, Share, Report + More menu */}
-                  <div className="mt-4 pt-4 border-t border-[#EFEAF8] dark:border-[#211A33] flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <Link
-                        to={`/messages/${msg.id}`}
-                        className="h-11 px-4 rounded-xl hd-gradient-bg hover:opacity-95 text-white text-sm font-semibold inline-flex items-center gap-1.5 transition-opacity"
-                      >
-                        <Reply className="h-4 w-4" aria-hidden="true" />
-                        <span>Reply</span>
-                      </Link>
-                      <button
-                        type="button"
-                        aria-label={msg.isFavorite ? 'Remove favorite' : 'React with star'}
-                        aria-pressed={msg.isFavorite}
-                        onClick={() => void toggleMessageFavorite(msg.id, !msg.isFavorite)}
-                        className={`h-11 px-3.5 rounded-xl border text-sm font-medium inline-flex items-center gap-1.5 transition-colors ${
-                          msg.isFavorite
-                            ? 'border-amber-400/60 bg-amber-400/10 text-amber-600 dark:text-amber-300'
-                            : 'border-[#E5DCF7] dark:border-[#28203C] text-[#5D5375] dark:text-[#A89DC4] hover:bg-[#F2ECFF] dark:hover:bg-[#191426]'
-                        }`}
-                      >
-                        <Star className={`h-4 w-4 ${msg.isFavorite ? 'fill-amber-400 text-amber-400' : ''}`} />
-                        <span className="hidden sm:inline">React</span>
-                      </button>
-                      <Link
-                        to={`/messages/${msg.id}`}
-                        aria-label="Share message"
-                        className="h-11 px-3.5 rounded-xl border border-[#E5DCF7] dark:border-[#28203C] text-[#5D5375] dark:text-[#A89DC4] hover:bg-[#F2ECFF] dark:hover:bg-[#191426] text-sm font-medium inline-flex items-center gap-1.5 transition-colors"
-                      >
-                        <Share2 className="h-4 w-4" aria-hidden="true" />
-                        <span className="hidden sm:inline">Share</span>
-                      </Link>
+                  {hasReply && (
+                    <div className="mt-3 text-sm text-[#4A435D] dark:text-[#D4D0E5] rounded-2xl bg-[#F6F3FC] dark:bg-[#100D19] border border-[#EAE4F5] dark:border-[#2A2440] px-3.5 py-2.5">
+                      <span className="font-semibold text-violet-600 dark:text-violet-400">Your reply: </span>
+                      {msg.responseText}
+                    </div>
+                  )}
+
+                  <div className="mt-4 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-xs text-[#6F6882] dark:text-[#9890AE]">
+                      <span>{formatRelativeTime(msg.createdAt)}</span>
+                      {msg.isFavorite && (
+                        <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold">
+                          <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden="true" />
+                          Saved
+                        </span>
+                      )}
+                      {hasReply && (
+                        <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                          <CheckCheck className="h-3 w-3" aria-hidden="true" />
+                          Replied
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        aria-label="Report message"
-                        onClick={() => setPendingReport(msg)}
-                        className="h-11 w-11 rounded-xl border border-[#E5DCF7] dark:border-[#28203C] text-[#5D5375] dark:text-[#A89DC4] hover:text-rose-500 hover:border-rose-500/50 inline-flex items-center justify-center transition-colors"
+                      <Link
+                        to={`/messages/${msg.id}`}
+                        className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-violet-600 to-pink-500 hover:from-violet-500 hover:to-pink-400 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-all shadow-xs"
                       >
-                        <Flag className="h-4 w-4" />
-                      </button>
+                        <Reply className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{hasReply ? 'View reply' : 'Reply'}</span>
+                      </Link>
 
                       <div className="relative" data-menu-root={msg.id}>
                         <button
                           type="button"
-                          aria-label="More options"
+                          aria-label="Message actions"
                           aria-haspopup="menu"
                           aria-expanded={menuOpen}
                           onClick={() => setOpenMenuId((cur) => (cur === msg.id ? null : msg.id))}
-                          className="h-11 w-11 rounded-xl border border-[#E5DCF7] dark:border-[#28203C] text-[#5D5375] dark:text-[#A89DC4] hover:bg-[#F2ECFF] dark:hover:bg-[#191426] inline-flex items-center justify-center transition-colors"
+                          className="h-9 w-9 rounded-xl border border-[#E7E2F2] dark:border-[#2A2440] text-[#5F5872] dark:text-[#A9A2BD] hover:bg-[#F6F3FC] dark:hover:bg-[#1E1930] hover:text-[#151326] dark:hover:text-[#F5F3FF] inline-flex items-center justify-center transition-colors"
                         >
-                          <MoreHorizontal className="h-4 w-4" />
+                          <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                         </button>
 
                         {menuOpen && (
                           <div
                             role="menu"
-                            className="absolute right-0 bottom-12 z-20 w-44 rounded-2xl bg-white dark:bg-[#171224] border border-[#E5DCF7] dark:border-[#28203C] shadow-lg p-1.5 space-y-0.5"
+                            className={`absolute right-0 ${
+                              openUpward ? 'bottom-11' : 'top-11'
+                            } z-30 w-44 rounded-2xl bg-white dark:bg-[#1B172A] border border-[#E7E2F2] dark:border-[#2F2847] shadow-xl p-1.5 space-y-0.5`}
                           >
+                            <button
+                              role="menuitem"
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                void toggleMessageFavorite(msg.id, !msg.isFavorite);
+                              }}
+                              className="w-full h-9 px-3 rounded-xl text-sm font-medium flex items-center gap-2 hover:bg-[#F6F3FC] dark:hover:bg-white/6"
+                            >
+                              <Star
+                                className={`h-4 w-4 ${
+                                  msg.isFavorite
+                                    ? 'fill-amber-400 text-amber-400'
+                                    : 'text-[#6F6882] dark:text-[#9890AE]'
+                                }`}
+                                aria-hidden="true"
+                              />
+                              <span>{msg.isFavorite ? 'Unsave' : 'Save'}</span>
+                            </button>
                             <Link
                               role="menuitem"
                               to={`/messages/${msg.id}`}
                               onClick={() => setOpenMenuId(null)}
-                              className="w-full h-10 px-3 rounded-xl text-sm font-medium flex items-center gap-2 hover:bg-[#F2ECFF] dark:hover:bg-[#231B36]"
+                              className="w-full h-9 px-3 rounded-xl text-sm font-medium flex items-center gap-2 hover:bg-[#F6F3FC] dark:hover:bg-white/6"
                             >
-                              <HelpCircle className="h-4 w-4 text-violet-500" aria-hidden="true" />
-                              <span>Guess Who?</span>
+                              <Share2 className="h-4 w-4 text-[#6F6882] dark:text-[#9890AE]" aria-hidden="true" />
+                              <span>Share card</span>
                             </Link>
                             <button
                               role="menuitem"
@@ -269,12 +381,12 @@ export function InboxPage() {
                                 setOpenMenuId(null);
                                 void markMessageRead(msg.id, !msg.isRead);
                               }}
-                              className="w-full h-10 px-3 rounded-xl text-sm font-medium flex items-center gap-2 hover:bg-[#F2ECFF] dark:hover:bg-[#231B36]"
+                              className="w-full h-9 px-3 rounded-xl text-sm font-medium flex items-center gap-2 hover:bg-[#F6F3FC] dark:hover:bg-white/6"
                             >
                               {msg.isRead ? (
-                                <Circle className="h-4 w-4 text-[#5D5375] dark:text-[#A89DC4]" />
+                                <Circle className="h-4 w-4 text-[#6F6882] dark:text-[#9890AE]" aria-hidden="true" />
                               ) : (
-                                <CheckCheck className="h-4 w-4 text-violet-500" />
+                                <CheckCheck className="h-4 w-4 text-violet-500" aria-hidden="true" />
                               )}
                               <span>{msg.isRead ? 'Mark unread' : 'Mark read'}</span>
                             </button>
@@ -283,9 +395,21 @@ export function InboxPage() {
                               type="button"
                               onClick={() => {
                                 setOpenMenuId(null);
+                                setPendingReport(msg);
+                              }}
+                              className="w-full h-9 px-3 rounded-xl text-sm font-medium flex items-center gap-2 hover:bg-[#F6F3FC] dark:hover:bg-white/6"
+                            >
+                              <Flag className="h-4 w-4 text-[#6F6882] dark:text-[#9890AE]" aria-hidden="true" />
+                              <span>Report</span>
+                            </button>
+                            <button
+                              role="menuitem"
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
                                 setPendingDelete(msg);
                               }}
-                              className="w-full h-10 px-3 rounded-xl text-sm font-medium text-rose-500 flex items-center gap-2 hover:bg-rose-500/10"
+                              className="w-full h-9 px-3 rounded-xl text-sm font-medium text-rose-500 flex items-center gap-2 hover:bg-rose-500/10"
                             >
                               <Trash2 className="h-4 w-4" aria-hidden="true" />
                               <span>Delete</span>

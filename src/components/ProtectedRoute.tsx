@@ -26,7 +26,8 @@ export function ProtectedRoute({
   }
 
   if (!user) {
-    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+    const returnTo = `${location.pathname}${location.search}${location.hash}`;
+    return <Navigate to="/login" state={{ from: returnTo }} replace />;
   }
 
   if (requireUsername && profile && !profile.username && location.pathname !== '/onboarding') {
@@ -39,7 +40,7 @@ export function ProtectedRoute({
         <div className="max-w-md w-full rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] p-8 text-center">
           <h1 className="font-display text-xl font-semibold">Admin access required</h1>
           <p className="mt-2 text-sm text-[#5C5570] dark:text-[#A69EC0]">
-            This area is restricted to authorized Hushdrop administrators.
+            This area is restricted to authorized Whisper administrators.
           </p>
         </div>
       </div>

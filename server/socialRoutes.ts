@@ -1391,7 +1391,7 @@ export function registerSocialRoutes(app: Express, deps: SocialRouteDeps): void 
   });
 
   // ---------------------------------------------------------------------------
-  // 8. Daily Drop
+  // 8. Daily Whisper
   // ---------------------------------------------------------------------------
   app.get('/api/social/daily-drop', async (req: Request, res: Response) => {
     if (!supabaseAdmin) return void res.json({ today: null, history: [], migrationRequired: true });
@@ -1460,7 +1460,7 @@ export function registerSocialRoutes(app: Express, deps: SocialRouteDeps): void 
       .select('id, participation_count, is_active')
       .eq('id', challengeId)
       .maybeSingle();
-    if (!challenge || !challenge.is_active) return void res.status(404).json({ error: 'Daily Drop not found.' });
+    if (!challenge || !challenge.is_active) return void res.status(404).json({ error: 'Daily Whisper not found.' });
 
     const { error } = await supabaseAdmin!.from('daily_challenge_entries').insert({
       challenge_id: challengeId,
@@ -1471,7 +1471,7 @@ export function registerSocialRoutes(app: Express, deps: SocialRouteDeps): void 
       if ((error as { code?: string }).code === '23505') {
         return void res.json({ ok: true, alreadyJoined: true, unlocked: [] });
       }
-      return handleDbError(res, error, 'Could not save your Daily Drop entry.');
+      return handleDbError(res, error, 'Could not save your Daily Whisper entry.');
     }
 
     await supabaseAdmin!
@@ -1560,7 +1560,7 @@ export function registerSocialRoutes(app: Express, deps: SocialRouteDeps): void 
   });
 
   // ---------------------------------------------------------------------------
-  // 11. Admin Daily Drop Scheduler & Game Reports Management
+  // 11. Admin Daily Whisper Scheduler & Game Reports Management
   // ---------------------------------------------------------------------------
   app.post('/api/social/admin', async (req: Request, res: Response) => {
     const auth = await verifyAdminCaller(req);
@@ -1576,7 +1576,7 @@ export function registerSocialRoutes(app: Express, deps: SocialRouteDeps): void 
         .select('*, challenge_questions(*)')
         .order('challenge_date', { ascending: false })
         .limit(30);
-      if (error) return handleDbError(res, error, 'Could not load Daily Drops.');
+      if (error) return handleDbError(res, error, 'Could not load Daily Whispers.');
       return void res.json({ challenges: data || [] });
     }
 
@@ -1610,7 +1610,7 @@ export function registerSocialRoutes(app: Express, deps: SocialRouteDeps): void 
         )
         .select('*')
         .single();
-      if (error) return handleDbError(res, error, 'Could not schedule Daily Drop.');
+      if (error) return handleDbError(res, error, 'Could not schedule Daily Whisper.');
       return void res.json({ ok: true, challenge: data });
     }
 

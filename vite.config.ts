@@ -14,18 +14,30 @@ export default defineConfig(() => {
         strategies: 'injectManifest',
         srcDir: 'src',
         filename: 'sw.ts',
-        registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+        registerType: 'prompt',
+        injectRegister: false,
+        includeAssets: [
+          'offline.html',
+          'favicon.ico',
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-192x192.png',
+          'pwa-maskable-512x512.png',
+        ],
         manifest: {
           id: '/',
-          name: 'Hushdrop — Anonymous Messaging',
-          short_name: 'Hushdrop',
-          description: 'Receive anonymous messages, questions, and compliments via your personal link.',
-          theme_color: '#7C3AED',
-          background_color: '#0D0B14',
+          name: 'Whisper',
+          short_name: 'Whisper',
+          description: 'Connect, play social games, create friend Circles, and send anonymous whispers on Whisper.',
+          theme_color: '#F7F6FC',
+          background_color: '#F7F6FC',
           display: 'standalone',
           start_url: '/',
           scope: '/',
+          orientation: 'any',
+          categories: ['social', 'entertainment', 'games'],
           icons: [
             {
               src: '/pwa-192x192.png',
@@ -40,18 +52,57 @@ export default defineConfig(() => {
               purpose: 'any',
             },
             {
+              src: '/pwa-maskable-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+            {
               src: '/pwa-maskable-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'Inbox',
+              short_name: 'Inbox',
+              description: 'Read and reply to anonymous messages',
+              url: '/inbox',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Play',
+              short_name: 'Play',
+              description: 'Start games with friends',
+              url: '/play',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Circles',
+              short_name: 'Circles',
+              description: 'Create or join a friend Circle',
+              url: '/circles',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
         },
         injectManifest: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
+          globPatterns: [
+            '**/*.{js,css,html,woff,woff2}',
+            'offline.html',
+            'icon.svg',
+            'apple-touch-icon.png',
+            'pwa-192x192.png',
+            'pwa-512x512.png',
+            'pwa-maskable-192x192.png',
+            'pwa-maskable-512x512.png',
+          ],
+          globIgnores: ['**/node_modules/**/*', 'src/assets/images/**'],
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
           type: 'module',
         },
       }),
@@ -73,6 +124,35 @@ export default defineConfig(() => {
           }
         },
       },
+      // Vite 8.3 still injects /@vite/client with a fallback hmrPort (24678)
+      // in middlewareMode even when server.hmr and server.ws are false, causing
+      // "WebSocket closed without opened." errors in the browser console.
+      // Replace only Vite's internal HMR transport with a no-op in dev mode so
+      // CSS/React helpers keep working and window.WebSocket stays untouched
+      // for Supabase Realtime.
+      {
+        name: 'disable-vite-hmr-client-ws',
+        apply: 'serve',
+        enforce: 'post',
+        transform(code: string, id: string) {
+          const cleanId = id.split('?')[0].replace(/\\/g, '/');
+          if (!cleanId.endsWith('/vite/dist/client/client.mjs')) {
+            return;
+          }
+          const transportPattern =
+            /const transport = normalizeModuleRunnerTransport\(\(\(\) => \{[\s\S]*?\}\)\(\)\);/;
+          if (!transportPattern.test(code)) {
+            return;
+          }
+          return {
+            code: code.replace(
+              transportPattern,
+              'const transport = normalizeModuleRunnerTransport({ async connect() {}, async disconnect() {}, send() {} });'
+            ),
+            map: null,
+          };
+        },
+      },
     ],
     optimizeDeps: {
       include: ['react', 'react-dom', 'react-dom/client', 'lucide-react', 'react-router-dom', 'framer-motion'],
@@ -84,7 +164,8 @@ export default defineConfig(() => {
       },
     },
     server: {
-      hmr: process.env.DISABLE_HMR !== 'true',
+      hmr: false,
+      ws: false as const,
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

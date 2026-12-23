@@ -2,16 +2,23 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { callTrustedBackend, isSupabaseConfigured } from '../lib/supabase';
+import { syncPushSubscriptionIfGranted } from '../services/pushService';
 import { detectDeviceLabel, resolveSafeDestination } from '../utils/pushHelpers';
 
 /**
  * Listens for messages posted from the unified service worker:
  * - PUSHDROP_NAVIGATE: fallback SPA navigation when clicking a notification
  * - PUSHDROP_SUBSCRIPTION_CHANGE: syncs rotated browser push keys to Supabase
+ * Also silently registers/syncs devices where browser permission is already granted.
  */
 export function PushServiceWorkerBridge() {
   const navigate = useNavigate();
   const { user } = useAuth();
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    void syncPushSubscriptionIfGranted(user.uid);
+  }, [user?.uid]);
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {

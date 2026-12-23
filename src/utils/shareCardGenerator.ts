@@ -29,14 +29,14 @@ export const STATUS_SHARE_TEMPLATES: readonly StatusShareTemplate[] = [
   {
     id: 'default',
     label: 'Classic',
-    headline: 'Send me something on HushDrop!',
+    headline: 'Send me something on Whisper!',
     subtitle: "Anonymous messages, honest answers and good vibes. Let's see what you've got.",
   },
   {
     id: 'anonymous',
     label: 'Anonymous',
     headline: 'Send me anonymous messages!',
-    subtitle: 'Ask me anything or drop a secret. No names, just honesty.',
+    subtitle: 'Ask me anything or whisper a secret. No names, just honesty.',
   },
   {
     id: 'real-talk',
@@ -53,13 +53,13 @@ export const STATUS_SHARE_TEMPLATES: readonly StatusShareTemplate[] = [
   {
     id: 'listening',
     label: 'Listening',
-    headline: "Drop a message. I'm listening.",
+    headline: "Send a whisper. I'm listening.",
     subtitle: 'Good vibes, real talk, or wild questions. Send yours now.',
   },
   {
     id: 'challenge',
     label: 'Challenge',
-    headline: 'Challenge me on HushDrop!',
+    headline: 'Challenge me on Whisper!',
     subtitle: 'Dares, hot takes, or tough questions.\nBring your best.',
   },
 ];
@@ -70,8 +70,8 @@ export function getStatusShareTemplate(id?: string): StatusShareTemplate {
 
 export const SHARE_CARD_THEMES: readonly ShareCardTheme[] = [
   {
-    id: 'hushdrop-aurora',
-    name: 'HushDrop',
+    id: 'whisper-aurora',
+    name: 'Whisper',
     bgStops: ['#3B1D8F', '#6D28D9', '#BE185D'],
     glowA: 'rgba(56, 189, 248, 0.52)',
     glowB: 'rgba(236, 72, 153, 0.62)',
@@ -314,7 +314,7 @@ function drawBlurredOrb(
   ctx.fillRect(0, 0, SHARE_CARD_WIDTH, SHARE_CARD_HEIGHT);
 }
 
-function drawHushDropAppIcon(
+function drawWhisperAppIcon(
   ctx: CanvasRenderingContext2D,
   centerX: number,
   centerY: number,
@@ -361,11 +361,30 @@ function drawHushDropAppIcon(
   drawRoundedRect(ctx, ix, iy, innerSize, innerSize, innerRadius);
   ctx.fill();
 
+  // Whisper speech-bubble + soundwave emblem
+  ctx.save();
+  const s = innerSize / 512;
+  ctx.translate(ix, iy);
+  ctx.scale(s, s);
+  const bubble = new Path2D(
+    'M256 122C175.366 122 110 177.964 110 247C110 278.414 123.593 307.119 146.017 329.06C141.72 348.72 132.48 369.51 119.56 385.15C116.41 388.97 119.61 394.68 124.51 393.91C154.09 389.26 184.56 377.45 207.28 362.88C222.77 368.78 239.13 372 256 372C336.634 372 402 316.036 402 247C402 177.964 336.634 122 256 122Z'
+  );
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `800 ${Math.round(size * 0.46)}px ${displayFont}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('H', centerX, centerY + 3);
+  ctx.fill(bubble);
+  const waveGrad = ctx.createLinearGradient(150, 180, 360, 310);
+  waveGrad.addColorStop(0, '#7C3AED');
+  waveGrad.addColorStop(0.55, '#4F46E5');
+  waveGrad.addColorStop(1, '#EC4899');
+  ctx.fillStyle = waveGrad;
+  ctx.beginPath();
+  ctx.arc(204, 247, 20, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = waveGrad;
+  ctx.lineWidth = 22;
+  ctx.lineCap = 'round';
+  ctx.stroke(new Path2D('M248 214C263.464 223.82 272 234.86 272 247C272 259.14 263.464 270.18 248 280'));
+  ctx.stroke(new Path2D('M286 186C311.405 202.98 326 224.22 326 247C326 269.78 311.405 291.02 286 308'));
+  ctx.restore();
   ctx.restore();
 }
 
@@ -427,7 +446,7 @@ function drawDownwardArrows(
 
 /**
  * Renders a crisp 1080×1920 (9:16) vertical WhatsApp Status graphic featuring
- * a blurred purple/blue/pink brand gradient, top HushDrop icon, bold message,
+ * a blurred purple/blue/pink brand gradient, top Whisper icon, bold message,
  * three downward arrows, prominent personal link box, and subtle brand signature.
  */
 export function renderShareCardToCanvas(
@@ -484,11 +503,11 @@ export function renderShareCardToCanvas(
   ctx.stroke();
   ctx.restore();
 
-  // 3. Top-centre HushDrop app icon (safe below WhatsApp Status progress bar)
+  // 3. Top-centre Whisper app icon (safe below WhatsApp Status progress bar)
   const iconCenterY = 290;
-  drawHushDropAppIcon(ctx, width / 2, iconCenterY, 134, displayFont);
+  drawWhisperAppIcon(ctx, width / 2, iconCenterY, 134, displayFont);
 
-  const badgeLabel = options.badgeText && options.badgeText !== 'HushDrop' ? options.badgeText : null;
+  const badgeLabel = options.badgeText && options.badgeText !== 'Whisper' ? options.badgeText : null;
   const handleY = badgeLabel ? 426 : 412;
   ctx.save();
   ctx.textAlign = 'center';
@@ -623,7 +642,7 @@ export function renderShareCardToCanvas(
   ctx.restore();
   drawLinkGlyph(ctx, badgeX + badgeSize / 2, badgeY + badgeSize / 2, 0.92);
 
-  // User's personal HushDrop link (large, crisp, centered across remaining space)
+  // User's personal Whisper link (large, crisp, centered across remaining space)
   const textAreaX = badgeX + badgeSize + 24;
   const textAreaW = linkBoxX + linkBoxW - 36 - textAreaX;
   const textCenterX = textAreaX + textAreaW / 2;
@@ -641,7 +660,7 @@ export function renderShareCardToCanvas(
   ctx.fillText(fittedUrl.text, textCenterX, linkBoxY + 100);
   ctx.restore();
 
-  // 7. Quiet HushDrop brand signature (safely above WhatsApp bottom reply bar)
+  // 7. Quiet Whisper brand signature (safely above WhatsApp bottom reply bar)
   ctx.save();
   ctx.fillStyle = theme.brandColor;
   ctx.font = `700 32px ${displayFont}`;
@@ -649,7 +668,7 @@ export function renderShareCardToCanvas(
   ctx.textBaseline = 'middle';
   ctx.shadowColor = 'rgba(10, 6, 28, 0.25)';
   ctx.shadowBlur = 12;
-  ctx.fillText('HushDrop', width / 2, 1605);
+  ctx.fillText('Whisper', width / 2, 1605);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
   ctx.font = `500 24px ${bodyFont}`;
   ctx.fillText('Connect · Play · Good Vibes', width / 2, 1648);
@@ -671,11 +690,11 @@ export async function generateShareCardBlob(options: ShareCardRenderOptions): Pr
   const canvas = document.createElement('canvas');
   renderShareCardToCanvas(canvas, options);
   return new Promise<Blob | null>((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), 'image/png', 1.0);
+    canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.92);
   });
 }
 
 export function getShareCardFilename(username: string): string {
   const clean = username.toLowerCase().replace(/[^a-z0-9_]/g, '') || 'me';
-  return `hushdrop-${clean}-status.png`;
+  return `whisper-${clean}-status.png`;
 }

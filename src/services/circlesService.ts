@@ -1,11 +1,14 @@
 import { supabase } from '../lib/supabase';
 import type {
+  CircleChatMessage,
   CircleGameMode,
   CircleIntensity,
+  CircleInviteItem,
   CircleRoom,
   CircleSnapshot,
   CircleSpecialEvent,
   CircleTheme,
+  InvitableUser,
 } from '../types/circles';
 
 const GUEST_TOKEN_PREFIX = 'hd_circle_guest_';
@@ -106,13 +109,20 @@ export async function createCircle(input: CreateCircleInput): Promise<CircleSnap
   });
 }
 
-export async function getCircleSnapshot(code: string): Promise<CircleSnapshot> {
-  return apiFetch(`/api/circles/${encodeURIComponent(code)}`, {}, code);
+export async function getCircleSnapshot(code: string, inviteToken?: string): Promise<CircleSnapshot> {
+  const qs = inviteToken ? `?t=${encodeURIComponent(inviteToken)}` : '';
+  return apiFetch(`/api/circles/${encodeURIComponent(code)}${qs}`, {}, code);
 }
 
 export async function joinCircle(
   code: string,
-  payload: { nickname?: string; avatarEmoji?: string; password?: string; asSpectator?: boolean }
+  payload: {
+    nickname?: string;
+    avatarEmoji?: string;
+    password?: string;
+    asSpectator?: boolean;
+    inviteToken?: string;
+  }
 ): Promise<CircleSnapshot> {
   const snapshot = await apiFetch<CircleSnapshot>(
     `/api/circles/${encodeURIComponent(code)}/join`,
@@ -126,6 +136,44 @@ export async function joinCircle(
     saveGuestToken(code, snapshot.guestToken);
   }
   return snapshot;
+}
+
+export async function searchInvitableUsers(query: string): Promise<InvitableUser[]> {
+  const q = query.trim().replace(/^@+/, '');
+  if (q.length < 2) return [];
+  const data = await apiFetch<{ users: InvitableUser[] }>(
+    `/api/users/search?q=${encodeURIComponent(q)}`
+  );
+  return data.users || [];
+}
+
+export async function inviteUserToCircle(
+  code: string,
+  username: string
+): Promise<{ ok: boolean; inviteId: string; username: string }> {
+  return apiFetch(
+    `/api/circles/${encodeURIComponent(code)}/invite`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ username }),
+    },
+    code
+  );
+}
+
+export async function listMyCircleInvites(): Promise<CircleInviteItem[]> {
+  const data = await apiFetch<{ invites: CircleInviteItem[] }>('/api/circles/invites/mine');
+  return data.invites || [];
+}
+
+export async function respondToCircleInvite(
+  inviteId: string,
+  action: 'accept' | 'decline'
+): Promise<{ ok: boolean; status: string; roomCode?: string; inviteToken?: string | null }> {
+  return apiFetch(`/api/circles/invites/${encodeURIComponent(inviteId)}/respond`, {
+    method: 'POST',
+    body: JSON.stringify({ action }),
+  });
 }
 
 export async function leaveCircle(code: string): Promise<void> {
@@ -196,6 +244,26 @@ export async function chooseCircleChallenge(
   );
 }
 
+export async function askCircleQuestion(
+  code: string,
+  payload: {
+    mode: 'custom' | 'suggested';
+    promptText?: string;
+    challengeType?: 'truth' | 'dare';
+    category?: string;
+    roundId?: string;
+  }
+): Promise<CircleSnapshot> {
+  return apiFetch(
+    `/api/circles/${encodeURIComponent(code)}/ask`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    code
+  );
+}
+
 export async function respondToCircleChallenge(
   code: string,
   payload: {
@@ -222,6 +290,35 @@ export async function sendCircleReaction(code: string, emoji: string, roundId?: 
     {
       method: 'POST',
       body: JSON.stringify({ emoji, roundId }),
+    },
+    code
+  );
+}
+
+export async function sendCircleChatMessage(
+  code: string,
+  text: string
+): Promise<{ message: CircleChatMessage }> {
+  return apiFetch(
+    `/api/circles/${encodeURIComponent(code)}/chat`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    },
+    code
+  );
+}
+
+export async function toggleCircleChatReaction(
+  code: string,
+  messageId: string,
+  emoji: string
+): Promise<{ messageId: string; reactions: Record<string, string[]> }> {
+  return apiFetch(
+    `/api/circles/${encodeURIComponent(code)}/chat/${encodeURIComponent(messageId)}/react`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ emoji }),
     },
     code
   );

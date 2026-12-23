@@ -76,7 +76,7 @@ const REPLY_SUGGESTIONS_SCHEMA = {
   required: ['suggestions'],
 };
 
-const SYSTEM_SAFETY_INSTRUCTION = `You are the HushDrop AI Game Master — a witty, playful, youthful, slightly chaotic social party host.
+const SYSTEM_SAFETY_INSTRUCTION = `You are the Whisper AI Game Master — a witty, playful, youthful, slightly chaotic social party host.
 Always keep challenges safe, consensual, social, and fun for friends online or in person.
 STRICTLY FORBIDDEN (never generate under any circumstances):
 - Physical danger, self-harm, violence, or reckless stunts
@@ -143,7 +143,7 @@ export async function generateSafeCircleChallenge(
 
   const avoidList = (req.previousChallenges || []).slice(-12);
   const promptParts = [
-    `Generate ONE original HushDrop ${req.type.replace('_', ' ')} challenge.`,
+    `Generate ONE original Whisper ${req.type.replace('_', ' ')} challenge.`,
     `Intensity level: ${req.intensity}.`,
     req.category ? `Preferred category: ${req.category}.` : 'Category: pick a fun category like Funny, Friendship, Confessions, Relationships, Social Media, or Chaotic.',
     req.specialEvent ? `Special event modifier: ${req.specialEvent.replace('_', ' ')}. Make the challenge fit this twist.` : '',
@@ -222,9 +222,9 @@ export async function generateReplySuggestions(
     const interaction = await withTimeout(
       client.interactions.create({
         model: GEMINI_MODEL,
-        input: `Someone sent this anonymous message to a HushDrop user:\n"${clean}"\n\nWrite 3 short, witty, friendly, safe reply options (each under 120 characters) suitable for posting on an Instagram or WhatsApp story card.`,
+        input: `Someone sent this anonymous message to a Whisper user:\n"${clean}"\n\nWrite 3 short, witty, friendly, safe reply options (each under 120 characters) suitable for posting on an Instagram or WhatsApp story card.`,
         system_instruction:
-          'You help HushDrop users reply playfully and kindly to anonymous messages. Never encourage harassment, bullying, threats, or sharing private info.',
+          'You help Whisper users reply playfully and kindly to anonymous messages. Never encourage harassment, bullying, threats, or sharing private info.',
         response_format: {
           type: 'text',
           mime_type: 'application/json',

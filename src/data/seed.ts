@@ -168,7 +168,7 @@ export const DEMO_SHARED_RESPONSES: SharedResponse[] = [
 export const FAQ_ITEMS = [
   {
     question: 'Do people need an account to send me a message?',
-    answer: 'No. Anyone with your personal Hushdrop link can open it on any phone or desktop and drop a message right away without signing up or logging in.',
+    answer: 'No. Anyone with your personal Whisper link can open it on any phone or desktop and send a whisper right away without signing up or logging in.',
   },
   {
     question: 'Is anonymous messaging guaranteed to be completely untraceable?',
@@ -183,7 +183,7 @@ export const FAQ_ITEMS = [
     answer: 'Yes. Choose a unique handle, upload your avatar, pick from five curated violet and dark studio themes, set a daily prompt, and export downloadable PNG response cards sized for Instagram Stories or square feeds.',
   },
   {
-    question: 'Can I install Hushdrop like a mobile app?',
-    answer: 'Yes. Hushdrop is a Progressive Web App. Install it straight from your browser on Android, iOS Safari, or desktop for quick access to your inbox and share tools.',
+    question: 'Can I install Whisper like a mobile app?',
+    answer: 'Yes. Whisper is a Progressive Web App. Install it straight from your browser on Android, iOS Safari, or desktop for quick access to your inbox and share tools.',
   },
 ];

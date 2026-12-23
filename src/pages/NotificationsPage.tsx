@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
-import { Bell, CheckCheck, Heart, MessageSquare, Shield, Trash2 } from 'lucide-react';
+import { Bell, CheckCheck, Heart, MessageSquare, Shield, Trash2, Users } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
+import { CircleInvitesCard } from '../components/CircleInvitesCard';
 import { useAuth } from '../contexts/AuthContext';
 import {
   deleteNotification,
@@ -18,6 +19,8 @@ function iconForType(type: NotificationType) {
       return Heart;
     case 'response':
       return MessageSquare;
+    case 'circle_invite':
+      return Users;
     case 'moderation':
       return Shield;
     default:
@@ -53,7 +56,9 @@ export function NotificationsPage() {
         </div>
       }
     >
-      <section className="rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] overflow-hidden">
+      <div className="space-y-5">
+        <CircleInvitesCard />
+        <section className="rounded-3xl bg-white dark:bg-[#161321] border border-[#E7E2F2] dark:border-[#2A2440] overflow-hidden">
         {notifications.length === 0 ? (
           <div className="px-6 py-16 text-center">
             <Bell className="h-9 w-9 text-[#8E86A3] mx-auto" />
@@ -109,6 +114,7 @@ export function NotificationsPage() {
           </ul>
         )}
       </section>
+      </div>
     </AppShell>
   );
 }

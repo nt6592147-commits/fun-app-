@@ -3,7 +3,7 @@ import type { AnonymousMessage, MessageStats } from '../types';
 export function formatRelativeTime(date: Date, now: Date = new Date()): string {
   const diffMs = Math.max(0, now.getTime() - date.getTime());
   const seconds = Math.floor(diffMs / 1000);
-  if (seconds < 45) return 'Just now';
+  if (seconds < 60) return 'Just now';
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m ago`;
   const hours = Math.floor(minutes / 60);
@@ -60,12 +60,14 @@ export function getShareOrigin(): string {
   if (typeof window !== 'undefined' && window.location.origin) {
     return window.location.origin;
   }
-  return 'https://hushdrop.app';
+  return 'https://whisper.app';
 }
 
 export function buildPersonalLink(username: string): string {
   return `${getShareOrigin()}/${username}`;
 }
+
+export const DEFAULT_SHARE_MESSAGE = 'Send me something on Whisper 👀';
 
 export function buildWhatsAppShareUrl(text: string): string {
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
@@ -81,3 +83,38 @@ export function buildTelegramShareUrl(text: string, url: string): string {
   const params = new URLSearchParams({ text, url });
   return `https://t.me/share/url?${params.toString()}`;
 }
+
+export function buildFacebookShareUrl(url: string, quote?: string): string {
+  const params = new URLSearchParams({ u: url });
+  if (quote && quote.trim()) {
+    params.set('quote', quote.trim());
+  }
+  return `https://www.facebook.com/sharer/sharer.php?${params.toString()}`;
+}
+
+export function composeShareText(message: string, url: string): string {
+  const cleanMessage = message.trim() || DEFAULT_SHARE_MESSAGE;
+  if (!url) return cleanMessage;
+  return cleanMessage.includes(url) ? cleanMessage : `${cleanMessage}\n\n${url}`;
+}
+
+export type DirectSharePlatform = 'whatsapp' | 'x' | 'facebook' | 'telegram';
+
+export function buildPlatformShareUrl(
+  platform: DirectSharePlatform,
+  message: string,
+  url: string
+): string {
+  const cleanMessage = message.trim() || DEFAULT_SHARE_MESSAGE;
+  switch (platform) {
+    case 'whatsapp':
+      return buildWhatsAppShareUrl(composeShareText(cleanMessage, url));
+    case 'x':
+      return buildXShareUrl(cleanMessage, url);
+    case 'facebook':
+      return buildFacebookShareUrl(url, cleanMessage);
+    case 'telegram':
+      return buildTelegramShareUrl(cleanMessage, url);
+  }
+}
+

@@ -145,7 +145,7 @@ export function GuessWhoPanel({ messageId }: GuessWhoPanelProps) {
           <p className="text-xs text-[#5C5570] dark:text-[#A69EC0] inline-flex items-start gap-2">
             <Lock className="h-3.5 w-3.5 mt-0.5 shrink-0 text-violet-600 dark:text-violet-400" aria-hidden="true" />
             <span>
-              Just for fun: HushDrop never reveals sender identity, IP addresses, or device info. A sender can only appear here if they voluntarily reveal themselves.
+              Just for fun: Whisper never reveals sender identity, IP addresses, or device info. A sender can only appear here if they voluntarily reveal themselves.
             </span>
           </p>
 

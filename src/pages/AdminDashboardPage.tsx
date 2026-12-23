@@ -11,10 +11,22 @@ import {
   adminUpdateGameReport,
 } from '../services/gamesService';
 import { adminCirclesAction, type AdminCirclesOverview } from '../services/circlesService';
+import { adminFetchFeedback } from '../services/feedbackService';
+import { AdminFeedbackPanel } from '../components/AdminFeedbackPanel';
+import { AdminFeatureReleasesPanel } from '../components/AdminFeatureReleasesPanel';
 import type { AnonymousMessage, ModerationReport, PlatformStats, ReportStatus, UserProfile } from '../types';
 import type { DailyChallenge, DailyGameType, GameAccentColor, GameReport } from '../types/games';
 
-type AdminTab = 'overview' | 'circles_ai' | 'reports' | 'game_reports' | 'daily_drops' | 'messages' | 'users';
+type AdminTab =
+  | 'overview'
+  | 'feedback'
+  | 'features'
+  | 'circles_ai'
+  | 'reports'
+  | 'game_reports'
+  | 'daily_drops'
+  | 'messages'
+  | 'users';
 
 export function AdminDashboardPage() {
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -41,6 +53,7 @@ export function AdminDashboardPage() {
   const [fbTitle, setFbTitle] = useState('');
   const [fbText, setFbText] = useState('');
   const [fbType, setFbType] = useState('truth');
+  const [feedbackCount, setFeedbackCount] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -62,6 +75,7 @@ export function AdminDashboardPage() {
         void adminListDailyChallenges().then(setDailyList).catch(() => {});
         void adminListGameReports().then(setGameReports).catch(() => {});
         void adminCirclesAction({ action: 'overview' }).then(setCirclesOverview).catch(() => {});
+        void adminFetchFeedback().then((res) => setFeedbackCount(res.items.length)).catch(() => {});
       } catch (err) {
         if (active) {
           setError(err instanceof Error ? err.message : 'Could not load admin data.');
@@ -88,13 +102,13 @@ export function AdminDashboardPage() {
         promptText: dropPrompt.trim(),
         accentColor: dropColor,
       });
-      setDropNotice('Daily Drop scheduled.');
+      setDropNotice('Daily Whisper scheduled.');
       setDropTitle('');
       setDropPrompt('');
       const updated = await adminListDailyChallenges();
       setDailyList(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save Daily Drop.');
+      setError(err instanceof Error ? err.message : 'Could not save Daily Whisper.');
     }
   };
 
@@ -147,8 +161,10 @@ export function AdminDashboardPage() {
           {(
             [
               { id: 'overview', label: 'Recent activity' },
+              { id: 'feedback', label: `Feedback (${feedbackCount})` },
+              { id: 'features', label: 'Feature Releases' },
               { id: 'circles_ai', label: 'Rooms & Questions' },
-              { id: 'daily_drops', label: 'Daily Drops' },
+              { id: 'daily_drops', label: 'Daily Whispers' },
               { id: 'game_reports', label: `Game Reports (${gameReports.length})` },
               { id: 'reports', label: `Message Reports (${reports.length})` },
               { id: 'messages', label: 'Messages' },
@@ -200,6 +216,14 @@ export function AdminDashboardPage() {
                   </p>
                 )}
               </div>
+            )}
+
+            {tab === 'feedback' && (
+              <AdminFeedbackPanel onCountChange={setFeedbackCount} />
+            )}
+
+            {tab === 'features' && (
+              <AdminFeatureReleasesPanel />
             )}
 
             {tab === 'circles_ai' && (
@@ -379,7 +403,7 @@ export function AdminDashboardPage() {
                       onClick={() => void handleSaveDrop()}
                       className="w-full h-11 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold"
                     >
-                      Schedule Daily Drop
+                      Schedule Daily Whisper
                     </button>
                   </div>
                 </div>

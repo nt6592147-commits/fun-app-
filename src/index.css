@@ -9,28 +9,32 @@
 
 :root {
   color-scheme: light;
-  --hd-canvas: #faf8ff;
+  --hd-canvas: #f7f6fc;
   --hd-surface: #ffffff;
-  --hd-surface-muted: #f2ecff;
-  --hd-border: #e5dcf7;
-  --hd-text: #120d21;
-  --hd-text-muted: #5d5375;
+  --hd-surface-muted: #f0eef8;
+  --hd-border: #e6e3f0;
+  --hd-text: #151326;
+  --hd-text-muted: #5b5672;
   --hd-accent: #7c3aed;
   --hd-accent-hover: #6d28d9;
   --hd-pink: #ec4899;
+  --hd-sky: #0ea5e9;
+  --hd-mint: #10b981;
 }
 
 .dark {
   color-scheme: dark;
-  --hd-canvas: #07060b;
-  --hd-surface: #110e1a;
-  --hd-surface-muted: #191426;
-  --hd-border: #28203c;
-  --hd-text: #f6f3ff;
-  --hd-text-muted: #a89dc4;
+  --hd-canvas: #0f0e17;
+  --hd-surface: #171524;
+  --hd-surface-muted: #201d31;
+  --hd-border: #2c2842;
+  --hd-text: #f5f3ff;
+  --hd-text-muted: #a6a0c2;
   --hd-accent: #8b5cf6;
   --hd-accent-hover: #7c3aed;
-  --hd-pink: #ec4899;
+  --hd-pink: #f472b6;
+  --hd-sky: #38bdf8;
+  --hd-mint: #34d399;
 }
 
 @layer base {
@@ -53,20 +57,20 @@
   }
 
   :focus-visible {
-    outline: 2px solid #8b5cf6;
+    outline: 2px solid #7c3aed;
     outline-offset: 2px;
   }
 }
 
 .hd-gradient-text {
-  background: linear-gradient(120deg, #a78bfa 0%, #c084fc 48%, #f472b6 100%);
+  background: linear-gradient(100deg, #7c3aed 0%, #ec4899 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 .hd-gradient-bg {
-  background: linear-gradient(135deg, #7c3aed 0%, #9333ea 52%, #ec4899 100%);
+  background: linear-gradient(110deg, #7c3aed 0%, #a855f7 55%, #ec4899 100%);
 }
 
 .hd-card {
@@ -82,15 +86,31 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Safe area padding for iOS standalone PWA */
+/* Safe area padding for notched iOS/Android standalone PWA */
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.px-safe {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+  }
 }
 
 @keyframes hd-pop-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.98);
+    transform: translateY(4px) scale(0.99);
   }
   to {
     opacity: 1;
@@ -99,7 +119,92 @@
 }
 
 .animate-hd-pop-in {
-  animation: hd-pop-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: hd-pop-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes hd-turn-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+}
+
+.animate-hd-turn-pulse {
+  animation: hd-turn-pulse 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes hd-stage-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-hd-stage-in {
+  animation: hd-stage-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes hd-badge-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-hd-badge-pop {
+  animation: hd-badge-pop 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes hd-dash-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -17.6;
+  }
+}
+
+.animate-hd-dash-forward {
+  animation: hd-dash-flow 1.4s linear infinite;
+}
+
+.animate-hd-dash-reverse {
+  animation: hd-dash-flow 1.4s linear infinite reverse;
+}
+
+@keyframes hd-typing-dot {
+  0%, 60%, 100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2.5px);
+  }
+}
+
+.animate-hd-typing-dot {
+  animation: hd-typing-dot 1.2s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

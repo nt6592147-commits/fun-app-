@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Check, Copy, Loader2, Share2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { UsernameSuggestionChips } from '../components/UsernameSuggestionChips';
+import { ShareSheet } from '../components/ShareSheet';
 import { claimUsername } from '../services/userService';
 import {
   buildLocalSuggestionStatuses,
@@ -11,8 +12,7 @@ import {
   invalidateUsernameCache,
   type UsernameSuggestionStatus,
 } from '../services/usernameService';
-import { buildPersonalLink, buildWhatsAppShareUrl, getShareOrigin } from '../utils/formatters';
-import { buildWhatsAppDirectText } from '../utils/shareCardGenerator';
+import { buildPersonalLink, getShareOrigin } from '../utils/formatters';
 import { validateUsername } from '../utils/moderation';
 import { normalizeHandle } from '../utils/usernameSuggestions';
 
@@ -30,6 +30,7 @@ export function UsernamePage() {
   const [suggestionStatuses, setSuggestionStatuses] = useState<UsernameSuggestionStatus[]>([]);
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const normalized = normalizeHandle(input);
   const activeUsername = profile?.username || normalized;
@@ -123,7 +124,7 @@ export function UsernamePage() {
     <div className="min-h-screen bg-[#FAF8FF] dark:bg-[#07060B] text-[#120D21] dark:text-[#F6F3FF] flex items-center justify-center px-5 py-10">
       <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#110E1A] border border-[#E5DCF7] dark:border-[#28203C] p-7 sm:p-8 shadow-sm">
         <div className="flex items-center justify-between gap-3">
-          <span className="font-display text-lg font-bold hd-gradient-text">HushDrop</span>
+          <span className="font-display text-lg font-bold hd-gradient-text">Whisper</span>
           <span className="text-xs font-mono text-[#5D5375] dark:text-[#A89DC4] tabular-nums">
             {step + 1} / {TOTAL_STEPS}
           </span>
@@ -141,7 +142,7 @@ export function UsernamePage() {
             <div>
               <h1 className="font-display text-2xl font-bold tracking-tight">Pick your username</h1>
               <p className="mt-1 text-sm text-[#5D5375] dark:text-[#A89DC4]">
-                This creates your Drop Link.
+                This creates your Whisper Link.
               </p>
             </div>
 
@@ -223,15 +224,14 @@ export function UsernamePage() {
               </button>
             </div>
 
-            <a
-              href={buildWhatsAppShareUrl(buildWhatsAppDirectText(personalUrl))}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              className="w-full h-12 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
             >
-              <Share2 className="h-4 w-4" />
-              <span>Share on WhatsApp</span>
-            </a>
+              <Share2 className="h-4 w-4" aria-hidden="true" />
+              <span>Share</span>
+            </button>
 
             <div className="space-y-2.5 pt-1">
               <button
@@ -239,7 +239,7 @@ export function UsernamePage() {
                 onClick={() => navigate('/dashboard')}
                 className="w-full h-12 rounded-2xl hd-gradient-bg text-white text-sm font-bold"
               >
-                Enter HushDrop
+                Enter Whisper
               </button>
               <Link
                 to="/circles/new"
@@ -251,6 +251,15 @@ export function UsernamePage() {
           </div>
         )}
       </div>
+
+      {activeUsername && (
+        <ShareSheet
+          open={shareOpen}
+          username={activeUsername}
+          shareUrl={personalUrl}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -1,13 +1,39 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
   <defs>
-    <linearGradient id="hd-bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#8B5CF6" />
-      <stop offset="100%" stop-color="#5B21B6" />
+    <linearGradient id="whisper-bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7C3AED" />
+      <stop offset="50%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#EC4899" />
+    </linearGradient>
+    <radialGradient id="whisper-glow" cx="0.22" cy="0.16" r="0.72">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.30" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="whisper-wave" x1="150" y1="180" x2="360" y2="310" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7C3AED" />
+      <stop offset="55%" stop-color="#4F46E5" />
+      <stop offset="100%" stop-color="#EC4899" />
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="116" fill="url(#hd-bg)" />
-  <path d="M138 176C138 148.386 160.386 126 188 126H324C351.614 126 374 148.386 374 176V278C374 305.614 351.614 328 324 328H232L166 382C159.893 386.997 150.7 382.651 150.7 374.763V328C142.845 319.163 138 307.535 138 294.75V176Z" fill="#FFFFFF" fill-opacity="0.96" />
-  <circle cx="206" cy="227" r="18" fill="#6D28D9" />
-  <circle cx="256" cy="227" r="18" fill="#7C3AED" />
-  <circle cx="306" cy="227" r="18" fill="#8B5CF6" />
+  <rect width="512" height="512" rx="116" fill="url(#whisper-bg)" />
+  <rect width="512" height="512" rx="116" fill="url(#whisper-glow)" />
+  <!-- Rounded Whisper speech bubble with soft organic tail -->
+  <path
+    d="M256 122C175.366 122 110 177.964 110 247C110 278.414 123.593 307.119 146.017 329.06C141.72 348.72 132.48 369.51 119.56 385.15C116.41 388.97 119.61 394.68 124.51 393.91C154.09 389.26 184.56 377.45 207.28 362.88C222.77 368.78 239.13 372 256 372C336.634 372 402 316.036 402 247C402 177.964 336.634 122 256 122Z"
+    fill="#FFFFFF"
+  />
+  <!-- Iconic Whisper soundwave / quiet-pulse emblem inside bubble -->
+  <circle cx="204" cy="247" r="20" fill="url(#whisper-wave)" />
+  <path
+    d="M248 214C263.464 223.82 272 234.86 272 247C272 259.14 263.464 270.18 248 280"
+    stroke="url(#whisper-wave)"
+    stroke-width="22"
+    stroke-linecap="round"
+  />
+  <path
+    d="M286 186C311.405 202.98 326 224.22 326 247C326 269.78 311.405 291.02 286 308"
+    stroke="url(#whisper-wave)"
+    stroke-width="22"
+    stroke-linecap="round"
+  />
 </svg>

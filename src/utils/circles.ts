@@ -5,7 +5,10 @@ import type {
   CircleMember,
   CircleRound,
   CircleSpecialEvent,
+  CircleStatus,
   CircleTheme,
+  CircleTypingPayload,
+  CircleTypingUser,
 } from '../types/circles.ts';
 
 export const CIRCLE_CATEGORIES = [
@@ -295,17 +298,43 @@ export function getTurnSpinnerMember(
   return resolveCurrentSpinner(players, mockRound, selectedMemberId ?? null).spinner;
 }
 
+export type CircleRoundStage =
+  | 'none'
+  | 'awaiting_selection'
+  | 'awaiting_question'
+  | 'active_challenge'
+  | 'finished';
+
 /**
- * Strict check: ONLY the selected player can choose Truth or Dare.
+ * Classifies the exact gameplay stage of the latest round without requiring new DB status values.
+ */
+export function getRoundStage(
+  currentRound: Pick<CircleRound, 'status' | 'choice' | 'challengeId'> | null | undefined
+): CircleRoundStage {
+  if (!currentRound) return 'none';
+  if (currentRound.status === 'active_challenge') return 'active_challenge';
+  if (currentRound.status === 'completed' || currentRound.status === 'skipped') return 'finished';
+  if (currentRound.status === 'awaiting_choice') {
+    if (currentRound.choice && !currentRound.challengeId) {
+      return 'awaiting_question';
+    }
+    return 'awaiting_selection';
+  }
+  return 'none';
+}
+
+/**
+ * Strict check: ONLY the selected player can choose Truth or Dare (before a choice is locked).
  * Host fallback is allowed ONLY when the selected player is no longer active in the room.
  */
 export function canMemberChooseChallenge(
   member: Pick<CircleMember, 'id' | 'role' | 'status'> | null | undefined,
-  currentRound: Pick<CircleRound, 'status' | 'selectedMemberId'> | null | undefined,
+  currentRound: Pick<CircleRound, 'status' | 'selectedMemberId' | 'choice'> | null | undefined,
   players: CircleMember[]
 ): boolean {
   if (!member || member.status !== 'active' || member.role === 'spectator') return false;
   if (!currentRound || currentRound.status !== 'awaiting_choice') return false;
+  if (currentRound.choice) return false;
   if (currentRound.selectedMemberId === member.id) return true;
   if (member.role === 'host') {
     const selectedStillActive = players.some(
@@ -314,6 +343,37 @@ export function canMemberChooseChallenge(
     return !selectedStillActive;
   }
   return false;
+}
+
+/**
+ * Strict check: After the selected player picks Truth or Dare, ONLY the Questioner
+ * (the player who spun the bottle, stored in secondaryMemberId) can send the question or dare.
+ * Host fallback is allowed ONLY when the Questioner is missing, equals the selected player,
+ * or is no longer active in the room.
+ */
+export function canMemberAskQuestion(
+  member: Pick<CircleMember, 'id' | 'role' | 'status'> | null | undefined,
+  currentRound:
+    | Pick<CircleRound, 'status' | 'selectedMemberId' | 'secondaryMemberId' | 'choice' | 'challengeId'>
+    | null
+    | undefined,
+  players: CircleMember[]
+): boolean {
+  if (!member || member.status !== 'active' || member.role === 'spectator') return false;
+  if (!currentRound || currentRound.status !== 'awaiting_choice') return false;
+  if (!currentRound.choice || currentRound.challengeId) return false;
+
+  const questionerId = currentRound.secondaryMemberId;
+  const hasDistinctActiveQuestioner = Boolean(
+    questionerId &&
+      questionerId !== currentRound.selectedMemberId &&
+      players.some((p) => p.id === questionerId && p.status === 'active' && p.role !== 'spectator')
+  );
+
+  if (hasDistinctActiveQuestioner) {
+    return member.id === questionerId;
+  }
+  return member.role === 'host';
 }
 
 /**
@@ -447,6 +507,27 @@ export function isChallengeTextSafe(text: string): boolean {
   const clean = text.trim();
   if (clean.length < 5 || clean.length > 420) return false;
   return !UNSAFE_CHALLENGE_PATTERNS.some((re) => re.test(clean));
+}
+
+export const CIRCLE_CHAT_MAX_LENGTH = 240;
+
+/**
+ * Validates an in-game Circle chat message (allows short casual messages like "lol" or "hi").
+ */
+export function validateCircleChatMessage(
+  raw: string
+): { ok: true; text: string } | { ok: false; error: string } {
+  const text = raw.replace(/\s+/g, ' ').trim();
+  if (!text) {
+    return { ok: false, error: 'Type a message first.' };
+  }
+  if (text.length > CIRCLE_CHAT_MAX_LENGTH) {
+    return { ok: false, error: `Keep messages under ${CIRCLE_CHAT_MAX_LENGTH} characters.` };
+  }
+  if (UNSAFE_CHALLENGE_PATTERNS.some((re) => re.test(text))) {
+    return { ok: false, error: 'Please keep chat friendly and safe.' };
+  }
+  return { ok: true, text };
 }
 
 /**
@@ -609,4 +690,222 @@ export function pickFallbackChallenge(
     return byType[Math.floor(Math.random() * byType.length)];
   }
   return candidates[Math.floor(Math.random() * candidates.length)] || BUILTIN_FALLBACK_CHALLENGES[0];
+}
+
+export type CircleExitReason = 'deleted' | 'ended' | 'removed' | null;
+
+/**
+ * Determines whether a player who was inside a Circle should be automatically removed from it.
+ * The host stays on the ended summary screen so they can view stats or delete the room.
+ */
+export function resolveRoomExitReason(input: {
+  wasMember: boolean;
+  wasHost: boolean;
+  isRoomDeleted?: boolean;
+  nextStatus?: CircleStatus | null;
+  nextMeExists?: boolean;
+}): CircleExitReason {
+  if (!input.wasMember) return null;
+  if (input.isRoomDeleted) return 'deleted';
+  if (input.wasHost) return null;
+  if (input.nextStatus === 'ended') return 'ended';
+  if (input.nextMeExists === false) return 'removed';
+  return null;
+}
+
+export function getRoomExitNotice(reason: Exclude<CircleExitReason, null>): string {
+  if (reason === 'deleted') {
+    return 'The host deleted the room and everyone was removed.';
+  }
+  if (reason === 'ended') {
+    return 'The host ended the game and everyone was removed.';
+  }
+  return 'You were removed from the room.';
+}
+
+export const CIRCLE_TYPING_TTL_MS = 3500;
+export const CIRCLE_TYPING_THROTTLE_MS = 1200;
+export const CIRCLE_TYPING_IDLE_MS = 1800;
+
+export function pruneExpiredTypers(
+  current: CircleTypingUser[],
+  now: number
+): CircleTypingUser[] {
+  return current.filter((u) => u.expiresAt > now);
+}
+
+export function removeTypingUser(
+  current: CircleTypingUser[],
+  memberId: string | null | undefined,
+  now: number = Date.now()
+): CircleTypingUser[] {
+  if (!memberId) return pruneExpiredTypers(current, now);
+  return current.filter((u) => u.memberId !== memberId && u.expiresAt > now);
+}
+
+/**
+ * Idempotently applies an incoming typing broadcast event, ignoring self and pruning stale entries.
+ */
+export function applyTypingEvent(
+  current: CircleTypingUser[],
+  payload: Partial<CircleTypingPayload> | null | undefined,
+  myMemberId: string | null | undefined,
+  now: number = Date.now()
+): CircleTypingUser[] {
+  const active = pruneExpiredTypers(current, now);
+  if (!payload || typeof payload.memberId !== 'string') return active;
+  const memberId = payload.memberId.trim();
+  if (!memberId || memberId === myMemberId) return active;
+
+  if (!payload.typing) {
+    return active.filter((u) => u.memberId !== memberId);
+  }
+
+  const displayName = (typeof payload.displayName === 'string' ? payload.displayName : '')
+    .trim()
+    .slice(0, 32) || 'Player';
+  const avatarEmoji = (typeof payload.avatarEmoji === 'string' ? payload.avatarEmoji : '')
+    .trim()
+    .slice(0, 12) || '🙂';
+  const nextEntry: CircleTypingUser = {
+    memberId,
+    displayName,
+    avatarEmoji,
+    expiresAt: now + CIRCLE_TYPING_TTL_MS,
+  };
+
+  const existingIdx = active.findIndex((u) => u.memberId === memberId);
+  if (existingIdx >= 0) {
+    const next = [...active];
+    next[existingIdx] = nextEntry;
+    return next;
+  }
+  return [...active, nextEntry];
+}
+
+export function formatTypingLabel(typers: Array<Pick<CircleTypingUser, 'displayName'>>): string {
+  if (typers.length === 0) return '';
+  if (typers.length === 1) return `${typers[0].displayName} is typing...`;
+  if (typers.length === 2) return `${typers[0].displayName} and ${typers[1].displayName} are typing...`;
+  const others = typers.length - 2;
+  return `${typers[0].displayName}, ${typers[1].displayName} and ${others} ${others === 1 ? 'other' : 'others'} are typing...`;
+}
+
+export const CIRCLE_CHAT_REACTIONS = ['🔥', '❤️', '😂', '😮', '👏'] as const;
+const CIRCLE_CHAT_REACTION_SET = new Set<string>(CIRCLE_CHAT_REACTIONS);
+
+export function isAllowedChatReaction(emoji: string): boolean {
+  return CIRCLE_CHAT_REACTION_SET.has(emoji);
+}
+
+/**
+ * Safely parses stored chat reactions, keeping only allowed emojis and unique member IDs.
+ */
+export function normalizeChatReactions(raw: unknown): Record<string, string[]> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const input = raw as Record<string, unknown>;
+  const out: Record<string, string[]> = {};
+  for (const emoji of CIRCLE_CHAT_REACTIONS) {
+    const val = input[emoji];
+    if (!Array.isArray(val)) continue;
+    const unique = Array.from(
+      new Set(
+        val
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => id.trim())
+          .filter((id) => id.length > 0 && id.length <= 64)
+      )
+    );
+    if (unique.length > 0) {
+      out[emoji] = unique;
+    }
+  }
+  return out;
+}
+
+/**
+ * Toggles a single member's reaction emoji on a chat message idempotently.
+ */
+export function toggleChatReaction(
+  raw: Record<string, string[]> | undefined,
+  emoji: string,
+  memberId: string
+): Record<string, string[]> {
+  const clean = normalizeChatReactions(raw);
+  const id = memberId.trim();
+  if (!id || !CIRCLE_CHAT_REACTION_SET.has(emoji)) return clean;
+  const list = clean[emoji] || [];
+  if (list.includes(id)) {
+    const nextList = list.filter((item) => item !== id);
+    if (nextList.length === 0) {
+      delete clean[emoji];
+    } else {
+      clean[emoji] = nextList;
+    }
+  } else {
+    clean[emoji] = [...list, id];
+  }
+  return clean;
+}
+
+export interface ChatReactionSummaryItem {
+  emoji: string;
+  count: number;
+  reactedByMe: boolean;
+}
+
+export function summarizeChatReactions(
+  raw: Record<string, string[]> | undefined,
+  myMemberId: string | null | undefined
+): ChatReactionSummaryItem[] {
+  const clean = normalizeChatReactions(raw);
+  const items: ChatReactionSummaryItem[] = [];
+  for (const emoji of CIRCLE_CHAT_REACTIONS) {
+    const list = clean[emoji];
+    if (!list || list.length === 0) continue;
+    items.push({
+      emoji,
+      count: list.length,
+      reactedByMe: Boolean(myMemberId && list.includes(myMemberId)),
+    });
+  }
+  return items;
+}
+
+/**
+ * Generates a sensible default room name when a host skips typing one.
+ */
+export function buildDefaultRoomName(hostName?: string | null): string {
+  const clean = (hostName || '').trim().replace(/^@+/, '').slice(0, 28);
+  if (!clean) return 'Truth or Dare Room';
+  return `${clean}'s Room`;
+}
+
+/**
+ * Builds a shareable Truth or Dare room invite URL, including the optional invite token.
+ */
+export function buildCircleInviteUrl(
+  roomCode: string,
+  inviteToken?: string | null,
+  origin?: string
+): string {
+  const code = normalizeRoomCode(roomCode);
+  const base =
+    origin || (typeof window !== 'undefined' ? window.location.origin : 'https://whisper.app');
+  const cleanBase = base.replace(/\/+$/, '');
+  const path = `/join/${encodeURIComponent(code)}`;
+  const token = (inviteToken || '').trim();
+  if (token) {
+    return `${cleanBase}${path}?t=${encodeURIComponent(token)}`;
+  }
+  return `${cleanBase}${path}`;
+}
+
+/**
+ * Builds a WhatsApp share deep-link for inviting friends to a Truth or Dare room.
+ */
+export function buildWhatsAppInviteUrl(roomName: string, inviteUrl: string): string {
+  const title = (roomName || 'Truth or Dare').trim().slice(0, 60);
+  const text = `Join my Truth or Dare room "${title}" on Whisper! Tap to play:\n${inviteUrl}`;
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }

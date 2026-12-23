@@ -1,5 +1,5 @@
 // server.ts
-import crypto4 from "crypto";
+import crypto6 from "crypto";
 import dotenv from "dotenv";
 import express from "express";
 import path from "path";
@@ -225,6 +225,7 @@ function validateUsername(raw) {
 
 // src/utils/pushHelpers.ts
 var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+var ROOM_CODE_RE = /^[A-Z0-9]{4,12}$/;
 function isValidPushEndpoint(endpoint) {
   if (typeof endpoint !== "string") return false;
   const trimmed = endpoint.trim();
@@ -266,37 +267,40 @@ function validatePushSubscriptionInput(raw) {
   };
 }
 function buildPushPayload(event, targetId) {
-  const safeId = typeof targetId === "string" && UUID_RE.test(targetId.trim()) ? targetId.trim() : "";
+  const rawTarget = typeof targetId === "string" ? targetId.trim() : "";
+  const safeUuid = UUID_RE.test(rawTarget) ? rawTarget : "";
+  const normalizedCode = rawTarget.toUpperCase();
+  const safeRoomCode = ROOM_CODE_RE.test(normalizedCode) ? normalizedCode : "";
   switch (event) {
     case "new_message":
       return {
         event,
-        title: "New anonymous message",
+        title: "New Whisper! \u{1F440}",
         body: "Someone just sent you an anonymous message.",
         url: "/inbox",
-        tag: "hushdrop-new-message"
+        tag: safeUuid ? `hushdrop-new-message-${safeUuid}` : "hushdrop-new-message"
       };
     case "reaction":
       return {
         event,
-        title: "New reaction",
+        title: "New Reaction \u2728",
         body: "Someone reacted to your message.",
-        url: safeId ? `/messages/${safeId}` : "/inbox",
-        tag: safeId ? `hushdrop-reaction-${safeId}` : "hushdrop-reaction"
+        url: safeUuid ? `/messages/${safeUuid}` : "/inbox",
+        tag: safeUuid ? `hushdrop-reaction-${safeUuid}` : "hushdrop-reaction"
       };
     case "response":
       return {
         event,
-        title: "New response",
-        body: "You have received a new response.",
-        url: safeId ? `/messages/${safeId}` : "/inbox",
-        tag: safeId ? `hushdrop-response-${safeId}` : "hushdrop-response"
+        title: "New Reply \u{1F4AC}",
+        body: "You have received a new reply.",
+        url: safeUuid ? `/messages/${safeUuid}` : "/inbox",
+        tag: safeUuid ? `hushdrop-response-${safeUuid}` : "hushdrop-response"
       };
     case "account":
       return {
         event,
-        title: "Hushdrop account update",
-        body: "There is an important update to your account.",
+        title: "Account Alert \u{1F512}",
+        body: "There is an important security update on your account.",
         url: "/settings",
         tag: "hushdrop-account-update"
       };
@@ -320,15 +324,15 @@ function buildPushPayload(event, targetId) {
       return {
         event,
         title: "New challenge activity",
-        body: "Someone just participated in your HushDrop challenge.",
+        body: "Someone just participated in your Whisper challenge.",
         url: "/games",
         tag: "hushdrop-challenge"
       };
     case "daily_drop":
       return {
         event,
-        title: "Daily Drop is live",
-        body: "A new daily HushDrop challenge is waiting for you.",
+        title: "Daily Whisper is live",
+        body: "A new daily Whisper challenge is waiting for you.",
         url: "/daily-drop",
         tag: "hushdrop-daily-drop"
       };
@@ -336,36 +340,65 @@ function buildPushPayload(event, targetId) {
       return {
         event,
         title: "Achievement unlocked",
-        body: "You just earned a new HushDrop badge.",
+        body: "You just earned a new Whisper badge.",
         url: "/profile",
         tag: "hushdrop-achievement"
       };
     case "circle_invite":
       return {
         event,
-        title: "Circle invite",
-        body: "A friend invited you to join their HushDrop Circle.",
-        url: "/circles",
-        tag: "hushdrop-circle-invite"
+        title: "Game Invitation \u{1F3AE}",
+        body: "Someone invited you to play Truth or Dare.",
+        url: safeRoomCode ? `/circles/${safeRoomCode}` : "/notifications",
+        tag: safeRoomCode ? `hushdrop-circle-invite-${safeRoomCode}` : "hushdrop-circle-invite"
+      };
+    case "circle_invite_accepted":
+      return {
+        event,
+        title: "Invite Accepted! \u{1F389}",
+        body: "A friend accepted your Truth or Dare invitation.",
+        url: safeRoomCode ? `/circles/${safeRoomCode}` : "/circles",
+        tag: safeRoomCode ? `hushdrop-circle-accepted-${safeRoomCode}` : "hushdrop-circle-accepted"
+      };
+    case "circle_turn":
+      return {
+        event,
+        title: "Your Turn! \u{1F525}",
+        body: "It's your turn in Truth or Dare.",
+        url: safeRoomCode ? `/circles/${safeRoomCode}` : "/circles",
+        tag: safeRoomCode ? `hushdrop-circle-turn-${safeRoomCode}` : "hushdrop-circle-turn"
       };
     case "circle_update":
       return {
         event,
-        title: "Circle update",
-        body: "Something chaotic just happened in your HushDrop Circle.",
-        url: "/circles",
-        tag: "hushdrop-circle-update"
+        title: "Truth or Dare Update \u{1F3AE}",
+        body: "Your game room has new activity.",
+        url: safeRoomCode ? `/circles/${safeRoomCode}` : "/circles",
+        tag: safeRoomCode ? `hushdrop-circle-update-${safeRoomCode}` : "hushdrop-circle-update"
       };
     case "test":
     default:
       return {
         event: "test",
-        title: "Hushdrop notifications are active",
-        body: "This device will receive alerts when new activity arrives.",
+        title: "Whisper alerts are on! \u{1F514}",
+        body: "This device will get notified even when Whisper is closed.",
         url: "/settings#notifications",
         tag: "hushdrop-test"
       };
   }
+}
+function shouldSuppressDuplicatePush(cache, key, nowMs = Date.now(), windowMs = 1e4) {
+  for (const [k, ts] of cache.entries()) {
+    if (nowMs - ts >= windowMs) {
+      cache.delete(k);
+    }
+  }
+  const previous = cache.get(key);
+  if (typeof previous === "number" && nowMs - previous < windowMs) {
+    return true;
+  }
+  cache.set(key, nowMs);
+  return false;
 }
 
 // src/utils/usernameSuggestions.ts
@@ -527,7 +560,7 @@ var ACHIEVEMENT_CATALOG = [
   {
     badgeKey: "first_drop",
     title: "First Drop",
-    description: "Complete your first HushDrop challenge.",
+    description: "Complete your first Whisper challenge.",
     unlockedTheme: "lavender",
     goal: 1,
     metric: "totalChallengesCompleted"
@@ -559,7 +592,7 @@ var ACHIEVEMENT_CATALOG = [
   {
     badgeKey: "daily_player",
     title: "Daily Player",
-    description: "Keep a 3-day Daily Drop streak going.",
+    description: "Keep a 3-day Daily Whisper streak going.",
     unlockedTheme: "violet",
     goal: 3,
     metric: "currentStreak"
@@ -735,7 +768,7 @@ function makeVoterHash(hashBucket2, req, body, scopeId) {
 function registerSocialRoutes(app, deps) {
   const {
     supabaseAdmin: supabaseAdmin2,
-    getClientIp: getClientIp2,
+    getClientIp: getClientIp3,
     hashBucket: hashBucket2,
     enforceRateLimit: enforceRateLimit2,
     sendRateLimitResponse: sendRateLimitResponse2,
@@ -823,7 +856,7 @@ function registerSocialRoutes(app, deps) {
     return true;
   }
   app.get("/api/social/discover", async (req, res) => {
-    const rl = await enforceRateLimit2(hashBucket2("discover", getClientIp2(req)), 60, 60);
+    const rl = await enforceRateLimit2(hashBucket2("discover", getClientIp3(req)), 60, 60);
     if (!rl.ok) {
       sendRateLimitResponse2(res, rl);
       return;
@@ -958,7 +991,7 @@ function registerSocialRoutes(app, deps) {
     res.status(201).json({ ok: true, guess: inserted, unlocked });
   });
   app.post("/api/social/reveal", async (req, res) => {
-    const rl = await enforceRateLimit2(hashBucket2("reveal", getClientIp2(req)), 10, 300);
+    const rl = await enforceRateLimit2(hashBucket2("reveal", getClientIp3(req)), 10, 300);
     if (!rl.ok) return void sendRateLimitResponse2(res, rl);
     if (!requireDb(res)) return;
     const body = req.body || {};
@@ -1036,7 +1069,7 @@ function registerSocialRoutes(app, deps) {
     if (typeof body.website === "string" && body.website.trim().length > 0) {
       return void res.status(400).json({ error: "Blocked by spam filter." });
     }
-    const rl = await enforceRateLimit2(hashBucket2("hotseat-ans", `${getClientIp2(req)}:${shareCode}`), 8, 60);
+    const rl = await enforceRateLimit2(hashBucket2("hotseat-ans", `${getClientIp3(req)}:${shareCode}`), 8, 60);
     if (!rl.ok) return void sendRateLimitResponse2(res, rl);
     const mod = moderateMessageInput(typeof body.answerText === "string" ? body.answerText : "");
     if (!mod.allowed) return void res.status(400).json({ error: mod.reason || "Please adjust your answer." });
@@ -1148,7 +1181,7 @@ function registerSocialRoutes(app, deps) {
     const shareCode = String(req.params.shareCode || "");
     if (!isShareCode(shareCode)) return void res.status(400).json({ error: "Invalid poll link." });
     if (!requireDb(res)) return;
-    const rl = await enforceRateLimit2(hashBucket2("poll-vote", getClientIp2(req)), 30, 60);
+    const rl = await enforceRateLimit2(hashBucket2("poll-vote", getClientIp3(req)), 30, 60);
     if (!rl.ok) return void sendRateLimitResponse2(res, rl);
     const body = req.body || {};
     const optionId = typeof body.optionId === "string" ? body.optionId.trim() : "";
@@ -1246,7 +1279,7 @@ function registerSocialRoutes(app, deps) {
     if (typeof body.website === "string" && body.website.trim().length > 0) {
       return void res.status(400).json({ error: "Blocked by spam filter." });
     }
-    const rl = await enforceRateLimit2(hashBucket2("sent-resp", `${getClientIp2(req)}:${shareCode}`), 8, 60);
+    const rl = await enforceRateLimit2(hashBucket2("sent-resp", `${getClientIp3(req)}:${shareCode}`), 8, 60);
     if (!rl.ok) return void sendRateLimitResponse2(res, rl);
     const mod = moderateMessageInput(typeof body.completionText === "string" ? body.completionText : "");
     if (!mod.allowed) return void res.status(400).json({ error: mod.reason || "Adjust your completion." });
@@ -1371,7 +1404,7 @@ function registerSocialRoutes(app, deps) {
     const shareCode = String(req.params.shareCode || "");
     if (!isShareCode(shareCode)) return void res.status(400).json({ error: "Invalid quiz link." });
     if (!requireDb(res)) return;
-    const rl = await enforceRateLimit2(hashBucket2("quiz-submit", getClientIp2(req)), 15, 60);
+    const rl = await enforceRateLimit2(hashBucket2("quiz-submit", getClientIp3(req)), 15, 60);
     if (!rl.ok) return void sendRateLimitResponse2(res, rl);
     const body = req.body || {};
     const rawName = sanitizeText(typeof body.participantName === "string" ? body.participantName : "").slice(0, 40);
@@ -1488,7 +1521,7 @@ function registerSocialRoutes(app, deps) {
     if (typeof body.website === "string" && body.website.trim().length > 0) {
       return void res.status(400).json({ error: "Blocked by spam filter." });
     }
-    const rl = await enforceRateLimit2(hashBucket2("rate-sub", `${getClientIp2(req)}:${shareCode}`), 10, 60);
+    const rl = await enforceRateLimit2(hashBucket2("rate-sub", `${getClientIp3(req)}:${shareCode}`), 10, 60);
     if (!rl.ok) return void sendRateLimitResponse2(res, rl);
     const { data: session } = await supabaseAdmin2.from("rating_sessions").select("id, owner_id, categories, response_count, is_active").eq("share_code", shareCode).maybeSingle();
     if (!session || !session.is_active) return void res.status(404).json({ error: "Rate Me session not found." });
@@ -1571,7 +1604,7 @@ function registerSocialRoutes(app, deps) {
       responseText = mod.sanitized.slice(0, 500);
     }
     const { data: challenge } = await supabaseAdmin2.from("daily_challenges").select("id, participation_count, is_active").eq("id", challengeId).maybeSingle();
-    if (!challenge || !challenge.is_active) return void res.status(404).json({ error: "Daily Drop not found." });
+    if (!challenge || !challenge.is_active) return void res.status(404).json({ error: "Daily Whisper not found." });
     const { error } = await supabaseAdmin2.from("daily_challenge_entries").insert({
       challenge_id: challengeId,
       user_id: auth.userId,
@@ -1581,7 +1614,7 @@ function registerSocialRoutes(app, deps) {
       if (error.code === "23505") {
         return void res.json({ ok: true, alreadyJoined: true, unlocked: [] });
       }
-      return handleDbError(res, error, "Could not save your Daily Drop entry.");
+      return handleDbError(res, error, "Could not save your Daily Whisper entry.");
     }
     await supabaseAdmin2.from("daily_challenges").update({ participation_count: Number(challenge.participation_count || 0) + 1 }).eq("id", challengeId);
     const unlocked = await bumpStreakAndAchievements(auth.userId, { challengeCompleted: true });
@@ -1616,7 +1649,7 @@ function registerSocialRoutes(app, deps) {
     });
   });
   app.post("/api/social/report", async (req, res) => {
-    const rl = await enforceRateLimit2(hashBucket2("game-report", getClientIp2(req)), 10, 300);
+    const rl = await enforceRateLimit2(hashBucket2("game-report", getClientIp3(req)), 10, 300);
     if (!rl.ok) return void sendRateLimitResponse2(res, rl);
     if (!requireDb(res)) return;
     const body = req.body || {};
@@ -1652,7 +1685,7 @@ function registerSocialRoutes(app, deps) {
     const action = typeof body.action === "string" ? body.action : "";
     if (action === "list-daily") {
       const { data, error } = await supabaseAdmin2.from("daily_challenges").select("*, challenge_questions(*)").order("challenge_date", { ascending: false }).limit(30);
-      if (error) return handleDbError(res, error, "Could not load Daily Drops.");
+      if (error) return handleDbError(res, error, "Could not load Daily Whispers.");
       return void res.json({ challenges: data || [] });
     }
     if (action === "save-daily") {
@@ -1679,7 +1712,7 @@ function registerSocialRoutes(app, deps) {
         },
         { onConflict: "challenge_date" }
       ).select("*").single();
-      if (error) return handleDbError(res, error, "Could not schedule Daily Drop.");
+      if (error) return handleDbError(res, error, "Could not schedule Daily Whisper.");
       return void res.json({ ok: true, challenge: data });
     }
     if (action === "list-game-reports") {
@@ -1813,6 +1846,7 @@ function resolveCurrentSpinner(players, currentRound, fallbackSelectedMemberId) 
 function canMemberChooseChallenge(member, currentRound, players) {
   if (!member || member.status !== "active" || member.role === "spectator") return false;
   if (!currentRound || currentRound.status !== "awaiting_choice") return false;
+  if (currentRound.choice) return false;
   if (currentRound.selectedMemberId === member.id) return true;
   if (member.role === "host") {
     const selectedStillActive = players.some(
@@ -1821,6 +1855,19 @@ function canMemberChooseChallenge(member, currentRound, players) {
     return !selectedStillActive;
   }
   return false;
+}
+function canMemberAskQuestion(member, currentRound, players) {
+  if (!member || member.status !== "active" || member.role === "spectator") return false;
+  if (!currentRound || currentRound.status !== "awaiting_choice") return false;
+  if (!currentRound.choice || currentRound.challengeId) return false;
+  const questionerId = currentRound.secondaryMemberId;
+  const hasDistinctActiveQuestioner = Boolean(
+    questionerId && questionerId !== currentRound.selectedMemberId && players.some((p) => p.id === questionerId && p.status === "active" && p.role !== "spectator")
+  );
+  if (hasDistinctActiveQuestioner) {
+    return member.id === questionerId;
+  }
+  return member.role === "host";
 }
 function canMemberCompleteOrSkip(member, currentRound, players) {
   if (!member || member.status !== "active" || member.role === "spectator") return false;
@@ -1875,6 +1922,20 @@ function isChallengeTextSafe(text) {
   const clean = text.trim();
   if (clean.length < 5 || clean.length > 420) return false;
   return !UNSAFE_CHALLENGE_PATTERNS.some((re) => re.test(clean));
+}
+var CIRCLE_CHAT_MAX_LENGTH = 240;
+function validateCircleChatMessage(raw) {
+  const text = raw.replace(/\s+/g, " ").trim();
+  if (!text) {
+    return { ok: false, error: "Type a message first." };
+  }
+  if (text.length > CIRCLE_CHAT_MAX_LENGTH) {
+    return { ok: false, error: `Keep messages under ${CIRCLE_CHAT_MAX_LENGTH} characters.` };
+  }
+  if (UNSAFE_CHALLENGE_PATTERNS.some((re) => re.test(text))) {
+    return { ok: false, error: "Please keep chat friendly and safe." };
+  }
+  return { ok: true, text };
 }
 function validateChallengePayload(raw) {
   if (!raw || typeof raw !== "object") return null;
@@ -2008,6 +2069,62 @@ function pickFallbackChallenge(options = {}, pool = BUILTIN_FALLBACK_CHALLENGES)
   }
   return candidates[Math.floor(Math.random() * candidates.length)] || BUILTIN_FALLBACK_CHALLENGES[0];
 }
+var CIRCLE_CHAT_REACTIONS = ["\u{1F525}", "\u2764\uFE0F", "\u{1F602}", "\u{1F62E}", "\u{1F44F}"];
+var CIRCLE_CHAT_REACTION_SET = new Set(CIRCLE_CHAT_REACTIONS);
+function isAllowedChatReaction(emoji) {
+  return CIRCLE_CHAT_REACTION_SET.has(emoji);
+}
+function normalizeChatReactions(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const input = raw;
+  const out = {};
+  for (const emoji of CIRCLE_CHAT_REACTIONS) {
+    const val = input[emoji];
+    if (!Array.isArray(val)) continue;
+    const unique = Array.from(
+      new Set(
+        val.filter((id) => typeof id === "string").map((id) => id.trim()).filter((id) => id.length > 0 && id.length <= 64)
+      )
+    );
+    if (unique.length > 0) {
+      out[emoji] = unique;
+    }
+  }
+  return out;
+}
+function toggleChatReaction(raw, emoji, memberId) {
+  const clean = normalizeChatReactions(raw);
+  const id = memberId.trim();
+  if (!id || !CIRCLE_CHAT_REACTION_SET.has(emoji)) return clean;
+  const list = clean[emoji] || [];
+  if (list.includes(id)) {
+    const nextList = list.filter((item) => item !== id);
+    if (nextList.length === 0) {
+      delete clean[emoji];
+    } else {
+      clean[emoji] = nextList;
+    }
+  } else {
+    clean[emoji] = [...list, id];
+  }
+  return clean;
+}
+function buildDefaultRoomName(hostName) {
+  const clean = (hostName || "").trim().replace(/^@+/, "").slice(0, 28);
+  if (!clean) return "Truth or Dare Room";
+  return `${clean}'s Room`;
+}
+function buildCircleInviteUrl(roomCode, inviteToken, origin) {
+  const code = normalizeRoomCode(roomCode);
+  const base = origin || (typeof window !== "undefined" ? window.location.origin : "https://whisper.app");
+  const cleanBase = base.replace(/\/+$/, "");
+  const path2 = `/join/${encodeURIComponent(code)}`;
+  const token = (inviteToken || "").trim();
+  if (token) {
+    return `${cleanBase}${path2}?t=${encodeURIComponent(token)}`;
+  }
+  return `${cleanBase}${path2}`;
+}
 
 // server/aiGameMaster.ts
 import { GoogleGenAI } from "@google/genai";
@@ -2070,7 +2187,7 @@ var REPLY_SUGGESTIONS_SCHEMA = {
   },
   required: ["suggestions"]
 };
-var SYSTEM_SAFETY_INSTRUCTION = `You are the HushDrop AI Game Master \u2014 a witty, playful, youthful, slightly chaotic social party host.
+var SYSTEM_SAFETY_INSTRUCTION = `You are the Whisper AI Game Master \u2014 a witty, playful, youthful, slightly chaotic social party host.
 Always keep challenges safe, consensual, social, and fun for friends online or in person.
 STRICTLY FORBIDDEN (never generate under any circumstances):
 - Physical danger, self-harm, violence, or reckless stunts
@@ -2110,7 +2227,7 @@ async function generateSafeCircleChallenge(req) {
   }
   const avoidList = (req.previousChallenges || []).slice(-12);
   const promptParts = [
-    `Generate ONE original HushDrop ${req.type.replace("_", " ")} challenge.`,
+    `Generate ONE original Whisper ${req.type.replace("_", " ")} challenge.`,
     `Intensity level: ${req.intensity}.`,
     req.category ? `Preferred category: ${req.category}.` : "Category: pick a fun category like Funny, Friendship, Confessions, Relationships, Social Media, or Chaotic.",
     req.specialEvent ? `Special event modifier: ${req.specialEvent.replace("_", " ")}. Make the challenge fit this twist.` : "",
@@ -2178,11 +2295,11 @@ async function generateReplySuggestions(messageContent) {
     const interaction = await withTimeout(
       client.interactions.create({
         model: GEMINI_MODEL,
-        input: `Someone sent this anonymous message to a HushDrop user:
+        input: `Someone sent this anonymous message to a Whisper user:
 "${clean}"
 
 Write 3 short, witty, friendly, safe reply options (each under 120 characters) suitable for posting on an Instagram or WhatsApp story card.`,
-        system_instruction: "You help HushDrop users reply playfully and kindly to anonymous messages. Never encourage harassment, bullying, threats, or sharing private info.",
+        system_instruction: "You help Whisper users reply playfully and kindly to anonymous messages. Never encourage harassment, bullying, threats, or sharing private info.",
         response_format: {
           type: "text",
           mime_type: "application/json",
@@ -2202,6 +2319,159 @@ Write 3 short, witty, friendly, safe reply options (each under 120 characters) s
   } catch {
   }
   return { suggestions: FALLBACK_REPLY_IDEAS, source: "fallback", latencyMs: Date.now() - started };
+}
+
+// server/emailService.ts
+function cleanEnv(value) {
+  return (value || "").trim().replace(/^["']|["']$/g, "").trim();
+}
+function isEmailProviderConfigured() {
+  return Boolean(cleanEnv(process.env.RESEND_API_KEY) && cleanEnv(process.env.RESEND_FROM_EMAIL));
+}
+function escapeHtml(raw) {
+  return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function resolveAppBaseUrl(req) {
+  const configured = cleanEnv(process.env.APP_URL || process.env.PUBLIC_APP_URL);
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return configured.replace(/\/+$/, "");
+  }
+  if (req) {
+    const protoHeader = req.headers["x-forwarded-proto"];
+    const proto = Array.isArray(protoHeader) ? protoHeader[0] : typeof protoHeader === "string" ? protoHeader.split(",")[0].trim() : req.protocol || "https";
+    const hostHeader = req.headers["x-forwarded-host"] || req.headers.host;
+    const host = Array.isArray(hostHeader) ? hostHeader[0] : hostHeader;
+    if (host && /^[a-z0-9.:-]+$/i.test(host)) {
+      return `${proto === "http" ? "http" : "https"}://${host}`;
+    }
+  }
+  return "https://whisper.app";
+}
+async function sendTransactionalEmail(params) {
+  const apiKey = cleanEnv(process.env.RESEND_API_KEY);
+  const fromEmail = cleanEnv(process.env.RESEND_FROM_EMAIL);
+  if (!apiKey || !fromEmail) {
+    console.info(
+      `[email/${params.tag || "tx"}] Skipped: RESEND_API_KEY or RESEND_FROM_EMAIL is not configured.`
+    );
+    return {
+      status: "not_configured",
+      error: "Email delivery is not configured on the server yet."
+    };
+  }
+  const safeReplyTo = params.replyTo && params.replyTo.length <= 254 && !/[\r\n]/.test(params.replyTo) && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(params.replyTo.trim()) ? params.replyTo.trim() : void 0;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8e3);
+  try {
+    const payload = {
+      from: fromEmail,
+      to: [params.to],
+      subject: params.subject,
+      text: params.text,
+      html: params.html
+    };
+    if (safeReplyTo) {
+      payload.reply_to = safeReplyTo;
+    }
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    if (!response.ok) {
+      const bodyText = await response.text().catch(() => "");
+      const concise = bodyText.slice(0, 180).replace(/\s+/g, " ").trim();
+      console.error(`[email/${params.tag || "tx"}] Provider error (${response.status}): ${concise}`);
+      return { status: "failed", error: `Email provider returned HTTP ${response.status}.` };
+    }
+    return { status: "sent" };
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : "Network error";
+    console.error(`[email/${params.tag || "tx"}] Network error: ${reason}`);
+    return { status: "failed", error: reason.slice(0, 180) };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+function wrapBrandHtml(title, bodyHtml, ctaLabel, ctaUrl, footerNote) {
+  return `
+  <div style="background:#f6f3fc;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1b1628;">
+    <div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e7e2f2;border-radius:20px;padding:28px;">
+      <div style="font-size:18px;font-weight:800;letter-spacing:-0.02em;color:#7c3aed;margin-bottom:18px;">Whisper</div>
+      <h1 style="font-size:20px;font-weight:700;margin:0 0 12px;color:#1b1628;">${escapeHtml(title)}</h1>
+      <div style="font-size:14px;line-height:1.6;color:#4a435d;margin-bottom:22px;">${bodyHtml}</div>
+      <a href="${escapeHtml(ctaUrl)}" style="display:inline-block;background:linear-gradient(135deg,#7c3aed,#ec4899);color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:14px;">${escapeHtml(ctaLabel)}</a>
+      <p style="font-size:12px;color:#746c88;margin:24px 0 0;line-height:1.5;border-top:1px solid #f0ebf8;padding-top:14px;">${escapeHtml(footerNote)}</p>
+    </div>
+  </div>`;
+}
+async function sendVerificationEmail(params) {
+  const safeName = escapeHtml(params.username);
+  return sendTransactionalEmail({
+    to: params.to,
+    subject: "Verify your Whisper email",
+    tag: "verify-email",
+    text: `Hi @${params.username},
+
+Confirm your email address for Whisper by opening this link (valid for 24 hours):
+${params.verifyUrl}
+
+If you didn't request this, you can safely ignore this email.`,
+    html: wrapBrandHtml(
+      "Verify your email",
+      `<p style="margin:0 0 10px;">Hi <strong>@${safeName}</strong>,</p><p style="margin:0;">Tap the button below to verify your email address so you can reset your password anytime and get game invites.</p>`,
+      "Verify Email",
+      params.verifyUrl,
+      "This link expires in 24 hours. If you did not sign up for Whisper, you can safely ignore this email."
+    )
+  });
+}
+async function sendPasswordResetEmail(params) {
+  const safeName = escapeHtml(params.username);
+  return sendTransactionalEmail({
+    to: params.to,
+    subject: "Reset your Whisper password",
+    tag: "reset-password",
+    text: `Hi @${params.username},
+
+Someone requested a password reset for your Whisper account. Use this link within 1 hour:
+${params.resetUrl}
+
+If this wasn't you, ignore this email and your password stays the same.`,
+    html: wrapBrandHtml(
+      "Reset your password",
+      `<p style="margin:0 0 10px;">Hi <strong>@${safeName}</strong>,</p><p style="margin:0;">Tap below to choose a new password for your Whisper account. This link works once and expires in 1 hour.</p>`,
+      "Choose New Password",
+      params.resetUrl,
+      "If you did not request a password reset, you can safely ignore this email."
+    )
+  });
+}
+async function sendCircleInviteEmail(params) {
+  const footer = params.unsubscribeUrl ? `You are receiving this because game invite emails are enabled. Unsubscribe: ${params.unsubscribeUrl}` : "You are receiving this because game invite emails are enabled in your Whisper settings.";
+  return sendTransactionalEmail({
+    to: params.to,
+    subject: `${params.inviterName} invited you to Truth or Dare on Whisper`,
+    tag: "circle-invite",
+    text: `Hi ${params.inviteeName},
+
+${params.inviterName} invited you to join "${params.roomName}" on Whisper!
+Join here:
+${params.joinUrl}
+
+${footer}`,
+    html: wrapBrandHtml(
+      `Join "${params.roomName}"`,
+      `<p style="margin:0 0 10px;">Hi <strong>${escapeHtml(params.inviteeName)}</strong>,</p><p style="margin:0;"><strong>${escapeHtml(params.inviterName)}</strong> saved a seat for you in a Truth or Dare room on Whisper.</p>`,
+      "Join the Table",
+      params.joinUrl,
+      footer
+    )
+  });
 }
 
 // server/circlesRoutes.ts
@@ -2293,6 +2563,7 @@ function mapCircleRow(row, activeCount) {
     selectedMemberId: row.selected_member_id ? String(row.selected_member_id) : null,
     activeEvent: row.active_event && VALID_EVENTS.has(row.active_event) ? row.active_event : null,
     saved: Boolean(row.saved),
+    inviteToken: row.invite_token ? String(row.invite_token) : null,
     activeCount,
     createdAt: String(row.created_at || ""),
     updatedAt: String(row.updated_at || ""),
@@ -2354,7 +2625,7 @@ function mapChallengeRow(row) {
 function registerCirclesRoutes(app, deps) {
   const {
     supabaseAdmin: supabaseAdmin2,
-    getClientIp: getClientIp2,
+    getClientIp: getClientIp3,
     hashBucket: hashBucket2,
     enforceRateLimit: enforceRateLimit2,
     sendRateLimitResponse: sendRateLimitResponse2,
@@ -2397,10 +2668,11 @@ function registerCirclesRoutes(app, deps) {
       throw new Error("Supabase not configured");
     }
     const circleId = String(circleRow.id);
-    const [membersRes, roundsRes, eventsRes, reactionsRes, historyRes] = await Promise.all([
+    const [membersRes, roundsRes, eventsRes, chatRes, reactionsRes, historyRes] = await Promise.all([
       supabaseAdmin2.from("circle_members").select("*").eq("circle_id", circleId).in("status", ["active", "pending"]).order("seat_index", { ascending: true }),
       supabaseAdmin2.from("circle_rounds").select("*").eq("circle_id", circleId).order("round_number", { ascending: false }).limit(1),
-      supabaseAdmin2.from("circle_events").select("id, event_kind, actor_name, summary, created_at").eq("circle_id", circleId).order("created_at", { ascending: false }).limit(20),
+      supabaseAdmin2.from("circle_events").select("id, event_kind, actor_name, summary, created_at").eq("circle_id", circleId).neq("event_kind", "chat_message").order("created_at", { ascending: false }).limit(20),
+      supabaseAdmin2.from("circle_events").select("id, actor_name, summary, payload, created_at").eq("circle_id", circleId).eq("event_kind", "chat_message").order("created_at", { ascending: false }).limit(60),
       supabaseAdmin2.from("circle_reactions").select("id, round_id, member_id, emoji, created_at").eq("circle_id", circleId).order("created_at", { ascending: false }).limit(24),
       supabaseAdmin2.from("circle_history").select("rounds_played, total_players, challenges_completed, skips_used, events_triggered").eq("circle_id", circleId).order("ended_at", { ascending: false }).limit(1).maybeSingle()
     ]);
@@ -2446,10 +2718,22 @@ function registerCirclesRoutes(app, deps) {
       events: (eventsRes.data || []).map((ev) => ({
         id: String(ev.id),
         eventKind: String(ev.event_kind),
-        actorName: String(ev.actor_name || "HushDrop"),
+        actorName: String(ev.actor_name || "Whisper"),
         summary: String(ev.summary || ""),
         createdAt: String(ev.created_at || "")
       })),
+      chatMessages: (chatRes.data || []).slice().reverse().map((row) => {
+        const payload = row.payload && typeof row.payload === "object" ? row.payload : {};
+        return {
+          id: String(row.id),
+          memberId: typeof payload.memberId === "string" ? payload.memberId : null,
+          authorName: String(row.actor_name || "Player"),
+          avatarEmoji: typeof payload.avatarEmoji === "string" ? payload.avatarEmoji : "\u{1F4AC}",
+          text: String(row.summary || ""),
+          createdAt: String(row.created_at || ""),
+          reactions: normalizeChatReactions(payload.reactions)
+        };
+      }),
       reactions: (reactionsRes.data || []).map((rx) => ({
         id: String(rx.id),
         roundId: rx.round_id ? String(rx.round_id) : null,
@@ -2620,12 +2904,11 @@ function registerCirclesRoutes(app, deps) {
       sendRateLimitResponse2(res, rate);
       return;
     }
+    const { data: hostProfile } = await supabaseAdmin2.from("profiles").select("username, display_name, avatar_url").eq("id", auth.userId).maybeSingle();
+    const hostDisplayName = String(hostProfile?.display_name || hostProfile?.username || "Host").slice(0, 32);
     const body = req.body;
-    const name = cleanText(body?.name, 60);
-    if (name.length < 2) {
-      res.status(400).json({ error: "Give your Circle a name (at least 2 characters)." });
-      return;
-    }
+    const providedName = cleanText(body?.name, 60);
+    const name = providedName.length >= 2 ? providedName : buildDefaultRoomName(hostDisplayName);
     const cap = validateCircleCapacity(Number(body?.minPlayers ?? 2), Number(body?.maxPlayers ?? 8));
     if (!cap.ok) {
       res.status(400).json({ error: cap.error });
@@ -2642,9 +2925,9 @@ function registerCirclesRoutes(app, deps) {
     const gameMode = VALID_MODES.has(body?.gameMode) ? body?.gameMode : "truth_or_dare";
     const maxRounds = Math.min(50, Math.max(1, Math.floor(Number(body?.maxRounds ?? 10))));
     const turnDurationSec = Math.min(300, Math.max(15, Math.floor(Number(body?.turnDurationSec ?? 60))));
-    const { data: hostProfile } = await supabaseAdmin2.from("profiles").select("username, display_name, avatar_url").eq("id", auth.userId).maybeSingle();
     const roomCode = generateRoomCode();
-    const { data: created, error: createErr } = await supabaseAdmin2.from("circles").insert({
+    const inviteToken = crypto3.randomBytes(12).toString("base64url");
+    const insertPayload = {
       room_code: roomCode,
       name,
       description,
@@ -2664,8 +2947,16 @@ function registerCirclesRoutes(app, deps) {
       intensity,
       game_mode: gameMode,
       ai_enabled: body?.aiEnabled !== false,
-      status: "lobby"
-    }).select("*").single();
+      status: "lobby",
+      invite_token: inviteToken
+    };
+    let { data: created, error: createErr } = await supabaseAdmin2.from("circles").insert(insertPayload).select("*").single();
+    if (createErr && /invite_token/i.test(String(createErr.message || ""))) {
+      delete insertPayload.invite_token;
+      const retry = await supabaseAdmin2.from("circles").insert(insertPayload).select("*").single();
+      created = retry.data;
+      createErr = retry.error;
+    }
     if (createErr || !created) {
       if (isMissingTableError2(createErr)) {
         sendMigrationRequired(res);
@@ -2674,7 +2965,6 @@ function registerCirclesRoutes(app, deps) {
       res.status(500).json({ error: "Could not create Circle. Please try again." });
       return;
     }
-    const hostDisplayName = String(hostProfile?.display_name || hostProfile?.username || "Host").slice(0, 32);
     const { data: memberRow, error: memberErr } = await supabaseAdmin2.from("circle_members").insert({
       circle_id: created.id,
       user_id: auth.userId,
@@ -2695,6 +2985,298 @@ function registerCirclesRoutes(app, deps) {
     await logEvent(String(created.id), "circle_created", hostDisplayName, `${hostDisplayName} opened the Circle.`);
     const snapshot = await loadSnapshot(created, mapMemberRow(memberRow));
     res.status(201).json(snapshot);
+  });
+  app.get("/api/users/search", async (req, res) => {
+    const auth = await verifyAuthenticatedCaller2(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.status(503).json({ error: "Player search is not ready yet." });
+      return;
+    }
+    const rate = await enforceRateLimit2(hashBucket2("user-search", auth.userId), 30, 60);
+    if (!rate.ok) {
+      sendRateLimitResponse2(res, rate);
+      return;
+    }
+    const raw = typeof req.query.q === "string" ? req.query.q : "";
+    const cleaned = raw.trim().toLowerCase().replace(/^@+/, "").replace(/[^a-z0-9_]/g, "");
+    if (cleaned.length < 2) {
+      res.json({ users: [] });
+      return;
+    }
+    const { data, error } = await supabaseAdmin2.from("public_profiles").select("owner_id, username, display_name, avatar_url, is_suspended").ilike("username", `${cleaned}%`).eq("is_suspended", false).limit(15);
+    if (error) {
+      res.status(500).json({ error: "Could not search players right now." });
+      return;
+    }
+    const users = (data || []).filter((row) => String(row.owner_id) !== auth.userId).slice(0, 12).map((row) => ({
+      username: String(row.username || ""),
+      displayName: String(row.display_name || row.username || "Player"),
+      avatarUrl: String(row.avatar_url || "")
+    }));
+    res.json({ users });
+  });
+  app.get("/api/circles/invites/mine", async (req, res) => {
+    const auth = await verifyAuthenticatedCaller2(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.json({ invites: [] });
+      return;
+    }
+    const { data: rows, error } = await supabaseAdmin2.from("circle_invitations").select("id, circle_id, inviter_id, status, created_at, expires_at").eq("invitee_id", auth.userId).eq("status", "pending").order("created_at", { ascending: false }).limit(20);
+    if (error) {
+      if (isMissingTableError2(error)) {
+        res.json({ invites: [] });
+        return;
+      }
+      res.status(500).json({ error: "Could not load invitations right now." });
+      return;
+    }
+    const nowMs = Date.now();
+    const activeRows = (rows || []).filter((r) => {
+      if (!r.expires_at) return true;
+      const exp = Date.parse(String(r.expires_at));
+      return Number.isNaN(exp) || exp > nowMs;
+    });
+    if (activeRows.length === 0) {
+      res.json({ invites: [] });
+      return;
+    }
+    const circleIds = Array.from(new Set(activeRows.map((r) => String(r.circle_id))));
+    const inviterIds = Array.from(
+      new Set(activeRows.map((r) => r.inviter_id ? String(r.inviter_id) : "").filter(Boolean))
+    );
+    const [circlesRes, countsRes, invitersRes] = await Promise.all([
+      supabaseAdmin2.from("circles").select("id, room_code, name, avatar_emoji, status, max_players, invite_token").in("id", circleIds),
+      supabaseAdmin2.from("circle_members").select("circle_id").in("circle_id", circleIds).eq("status", "active"),
+      inviterIds.length > 0 ? supabaseAdmin2.from("public_profiles").select("owner_id, username, display_name").in("owner_id", inviterIds) : Promise.resolve({ data: [] })
+    ]);
+    const circleMap = /* @__PURE__ */ new Map();
+    for (const c of circlesRes.data || []) circleMap.set(String(c.id), c);
+    const countMap = /* @__PURE__ */ new Map();
+    for (const m of countsRes.data || []) {
+      const cid = String(m.circle_id);
+      countMap.set(cid, (countMap.get(cid) || 0) + 1);
+    }
+    const inviterMap = /* @__PURE__ */ new Map();
+    for (const p of invitersRes.data || []) {
+      inviterMap.set(String(p.owner_id), p);
+    }
+    const invites = [];
+    for (const row of activeRows) {
+      const circle = circleMap.get(String(row.circle_id));
+      if (!circle || circle.status === "ended") continue;
+      const inviter = row.inviter_id ? inviterMap.get(String(row.inviter_id)) : null;
+      invites.push({
+        id: String(row.id),
+        circleId: String(row.circle_id),
+        roomCode: String(circle.room_code),
+        roomName: String(circle.name || "Truth or Dare Room"),
+        roomEmoji: String(circle.avatar_emoji || "\u{1F525}"),
+        roomStatus: circle.status || "lobby",
+        activeCount: countMap.get(String(row.circle_id)) || 0,
+        maxPlayers: Number(circle.max_players || 8),
+        inviteToken: circle.invite_token ? String(circle.invite_token) : null,
+        inviterName: String(inviter?.display_name || inviter?.username || "A friend"),
+        inviterUsername: String(inviter?.username || ""),
+        createdAt: String(row.created_at || ""),
+        expiresAt: row.expires_at ? String(row.expires_at) : null
+      });
+    }
+    res.json({ invites });
+  });
+  app.post("/api/circles/invites/:inviteId/respond", async (req, res) => {
+    const auth = await verifyAuthenticatedCaller2(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.status(503).json({ error: "Invitations are not ready yet." });
+      return;
+    }
+    const inviteId = cleanText(req.params.inviteId, 64);
+    if (!UUID_RE3.test(inviteId)) {
+      res.status(400).json({ error: "Invalid invitation." });
+      return;
+    }
+    const body = req.body;
+    const action = body?.action === "accept" ? "accept" : body?.action === "decline" ? "decline" : null;
+    if (!action) {
+      res.status(400).json({ error: "Choose accept or decline." });
+      return;
+    }
+    const { data: inviteRow } = await supabaseAdmin2.from("circle_invitations").select("id, circle_id, inviter_id, invitee_id, status, expires_at").eq("id", inviteId).maybeSingle();
+    if (!inviteRow || String(inviteRow.invitee_id || "") !== auth.userId) {
+      res.status(404).json({ error: "Invitation not found." });
+      return;
+    }
+    if (inviteRow.status !== "pending") {
+      res.status(409).json({ error: `This invitation was already ${String(inviteRow.status)}.` });
+      return;
+    }
+    if (inviteRow.expires_at && Date.parse(String(inviteRow.expires_at)) < Date.now()) {
+      await supabaseAdmin2.from("circle_invitations").update({ status: "declined" }).eq("id", inviteId);
+      res.status(410).json({ error: "This invitation has expired." });
+      return;
+    }
+    if (action === "decline") {
+      await supabaseAdmin2.from("circle_invitations").update({ status: "declined" }).eq("id", inviteId);
+      res.json({ ok: true, status: "declined" });
+      return;
+    }
+    const { data: circleRow } = await supabaseAdmin2.from("circles").select("id, room_code, status, invite_token").eq("id", inviteRow.circle_id).maybeSingle();
+    if (!circleRow || circleRow.status === "ended") {
+      await supabaseAdmin2.from("circle_invitations").update({ status: "declined" }).eq("id", inviteId);
+      res.status(409).json({ error: "This room has already ended." });
+      return;
+    }
+    await supabaseAdmin2.from("circle_invitations").update({ status: "accepted" }).eq("id", inviteId);
+    const inviterId = inviteRow.inviter_id ? String(inviteRow.inviter_id) : "";
+    const roomCode = String(circleRow.room_code);
+    if (inviterId && inviterId !== auth.userId) {
+      void dispatchServerPush2(inviterId, "circle_invite_accepted", roomCode).catch(() => {
+      });
+    }
+    res.json({
+      ok: true,
+      status: "accepted",
+      roomCode,
+      inviteToken: circleRow.invite_token ? String(circleRow.invite_token) : null
+    });
+  });
+  app.post("/api/circles/:code/invite", async (req, res) => {
+    const auth = await verifyAuthenticatedCaller2(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin2) {
+      sendMigrationRequired(res);
+      return;
+    }
+    const rate = await enforceRateLimit2(hashBucket2("circle-invite", auth.userId), 20, 60);
+    if (!rate.ok) {
+      sendRateLimitResponse2(res, rate);
+      return;
+    }
+    const code = normalizeRoomCode(String(req.params.code || ""));
+    const { data: circleRow } = await supabaseAdmin2.from("circles").select("*").eq("room_code", code).maybeSingle();
+    if (!circleRow) {
+      res.status(404).json({ error: "Room not found." });
+      return;
+    }
+    if (circleRow.status === "ended") {
+      res.status(409).json({ error: "This room has already ended." });
+      return;
+    }
+    const { member } = await resolveCallerMember(req, String(circleRow.id));
+    if (!member || member.role === "spectator" || member.status !== "active") {
+      res.status(403).json({ error: "Only players inside this room can send invites." });
+      return;
+    }
+    const body = req.body;
+    const username = cleanText(body?.username, 24).toLowerCase().replace(/^@+/, "");
+    if (!/^[a-z0-9_]{3,24}$/.test(username)) {
+      res.status(400).json({ error: "Enter a valid username to invite." });
+      return;
+    }
+    const { data: targetProfile } = await supabaseAdmin2.from("public_profiles").select("owner_id, username, display_name, is_suspended").eq("username", username).maybeSingle();
+    if (!targetProfile || targetProfile.is_suspended) {
+      res.status(404).json({ error: `We couldn't find @${username} on Whisper.` });
+      return;
+    }
+    const targetUserId = String(targetProfile.owner_id);
+    if (targetUserId === auth.userId) {
+      res.status(400).json({ error: "You are already in this room." });
+      return;
+    }
+    const { data: alreadyMember } = await supabaseAdmin2.from("circle_members").select("id, status").eq("circle_id", circleRow.id).eq("user_id", targetUserId).in("status", ["active", "pending"]).maybeSingle();
+    if (alreadyMember) {
+      res.status(409).json({ error: `@${username} is already in this room.` });
+      return;
+    }
+    const { data: activeMembers } = await supabaseAdmin2.from("circle_members").select("id").eq("circle_id", circleRow.id).eq("status", "active");
+    if ((activeMembers || []).length >= Number(circleRow.max_players || 8)) {
+      res.status(409).json({ error: "All seats are full right now." });
+      return;
+    }
+    const { data: dupInvite } = await supabaseAdmin2.from("circle_invitations").select("id, expires_at").eq("circle_id", circleRow.id).eq("invitee_id", targetUserId).eq("status", "pending").maybeSingle();
+    if (dupInvite && (!dupInvite.expires_at || Date.parse(String(dupInvite.expires_at)) > Date.now())) {
+      res.status(409).json({ error: `@${username} already has a pending invite to this room.` });
+      return;
+    }
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1e3).toISOString();
+    const insertInvite = {
+      circle_id: circleRow.id,
+      inviter_id: auth.userId,
+      invitee_username: username,
+      invitee_id: targetUserId,
+      status: "pending",
+      expires_at: expiresAt
+    };
+    let { data: createdInvite, error: inviteErr } = await supabaseAdmin2.from("circle_invitations").insert(insertInvite).select("id").single();
+    if (inviteErr && /expires_at/i.test(String(inviteErr.message || ""))) {
+      delete insertInvite.expires_at;
+      const retry = await supabaseAdmin2.from("circle_invitations").insert(insertInvite).select("id").single();
+      createdInvite = retry.data;
+      inviteErr = retry.error;
+    }
+    if (inviteErr || !createdInvite) {
+      if (inviteErr?.code === "23505") {
+        res.status(409).json({ error: `@${username} already has a pending invite.` });
+        return;
+      }
+      res.status(500).json({ error: "Could not send invitation right now." });
+      return;
+    }
+    const inviteUrl = buildCircleInviteUrl(
+      String(circleRow.room_code),
+      circleRow.invite_token ? String(circleRow.invite_token) : null,
+      resolveAppBaseUrl(req)
+    );
+    const linkPath = circleRow.invite_token ? `/join/${String(circleRow.room_code)}?t=${encodeURIComponent(String(circleRow.invite_token))}` : `/join/${String(circleRow.room_code)}`;
+    await supabaseAdmin2.from("notifications").insert({
+      user_id: targetUserId,
+      type: "circle_invite",
+      title: `${member.displayName} invited you to Truth or Dare`,
+      body: `Join "${String(circleRow.name || "Truth or Dare Room")}" before the seat fills up!`,
+      link_path: linkPath
+    }).then(() => void 0, () => void 0);
+    void dispatchServerPush2(targetUserId, "circle_invite", String(circleRow.room_code)).catch(() => {
+    });
+    void (async () => {
+      try {
+        const [{ data: statusRows }, { data: prefs }] = await Promise.all([
+          supabaseAdmin2.rpc("get_user_email_status", { p_user_id: targetUserId }),
+          supabaseAdmin2.from("email_preferences").select("game_invites, unsubscribe_token").eq("user_id", targetUserId).maybeSingle()
+        ]);
+        const st = Array.isArray(statusRows) ? statusRows[0] || null : null;
+        if (st?.email && st.email_verified_at && (!prefs || prefs.game_invites !== false)) {
+          const unsubUrl = prefs?.unsubscribe_token ? `${resolveAppBaseUrl(req)}/unsubscribe?token=${encodeURIComponent(String(prefs.unsubscribe_token))}` : void 0;
+          await sendCircleInviteEmail({
+            to: String(st.email),
+            inviteeName: String(targetProfile.display_name || username),
+            inviterName: member.displayName,
+            roomName: String(circleRow.name || "Truth or Dare"),
+            joinUrl: inviteUrl,
+            unsubscribeUrl: unsubUrl
+          });
+        }
+      } catch {
+      }
+    })();
+    res.status(201).json({
+      ok: true,
+      inviteId: String(createdInvite.id),
+      username
+    });
   });
   app.get("/api/circles/:code", async (req, res) => {
     if (!supabaseAdmin2) {
@@ -2720,12 +3302,19 @@ function registerCirclesRoutes(app, deps) {
       return;
     }
     const { member } = await resolveCallerMember(req, String(circleRow.id));
+    const providedToken = typeof req.query.t === "string" ? req.query.t.trim() : "";
+    if (!member && providedToken && circleRow.invite_token && providedToken !== String(circleRow.invite_token)) {
+      res.status(403).json({ error: "This invite link is invalid or has expired." });
+      return;
+    }
     if (member) {
       void supabaseAdmin2.from("circle_members").update({ last_seen_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", member.id);
     }
     if (!member && !circleRow.is_public) {
+      const preview = mapCircleRow(circleRow);
+      preview.inviteToken = null;
       res.json({
-        circle: mapCircleRow(circleRow),
+        circle: preview,
         members: [],
         pendingMembers: [],
         currentRound: null,
@@ -2739,6 +3328,9 @@ function registerCirclesRoutes(app, deps) {
       return;
     }
     const snapshot = await loadSnapshot(circleRow, member);
+    if (!member) {
+      snapshot.circle.inviteToken = null;
+    }
     res.json(snapshot);
   });
   app.post("/api/circles/:code/join", async (req, res) => {
@@ -2746,7 +3338,7 @@ function registerCirclesRoutes(app, deps) {
       sendMigrationRequired(res);
       return;
     }
-    const ip = getClientIp2(req);
+    const ip = getClientIp3(req);
     const rate = await enforceRateLimit2(hashBucket2("circle-join", ip), 20, 60);
     if (!rate.ok) {
       sendRateLimitResponse2(res, rate);
@@ -2771,10 +3363,15 @@ function registerCirclesRoutes(app, deps) {
       return;
     }
     const body = req.body;
+    const providedToken = typeof body?.inviteToken === "string" ? body.inviteToken.trim() : "";
     const { member: existingMember } = await resolveCallerMember(req, String(circleRow.id));
     if (existingMember) {
       const snapshot2 = await loadSnapshot(circleRow, existingMember);
       res.json(snapshot2);
+      return;
+    }
+    if (providedToken && circleRow.invite_token && providedToken !== String(circleRow.invite_token)) {
+      res.status(403).json({ error: "This invite link is invalid or has expired." });
       return;
     }
     if (circleRow.has_password) {
@@ -2919,6 +3516,13 @@ function registerCirclesRoutes(app, deps) {
         member.displayName,
         `${member.displayName} started the game \u2014 ${firstSpinner.displayName} spins first!`
       );
+      const roomCode = String(circleRow.room_code);
+      for (const p of seatedPlayers) {
+        if (p.userId && p.id !== member.id && p.userId !== member.userId) {
+          void dispatchServerPush2(p.userId, "circle_update", roomCode).catch(() => {
+          });
+        }
+      }
     } else if (action === "pause") {
       await supabaseAdmin2.from("circles").update({ status: "paused" }).eq("id", circleRow.id);
       await logEvent(String(circleRow.id), "game_paused", member.displayName, `${member.displayName} paused the game.`);
@@ -2940,10 +3544,16 @@ function registerCirclesRoutes(app, deps) {
         challenges_completed: rounds.filter((r) => r.status === "completed").length,
         skips_used: rounds.filter((r) => r.status === "skipped").length,
         events_triggered: (eventsRes.data || []).length,
-        summary_note: "Thanks for playing together in HushDrop Circles."
+        summary_note: "Thanks for playing together in Whisper Circles."
       });
-      await supabaseAdmin2.from("circles").update({ status: "ended", ended_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", circleRow.id);
-      await logEvent(String(circleRow.id), "game_ended", member.displayName, `${member.displayName} wrapped up the Circle.`);
+      await supabaseAdmin2.from("circles").update({ status: "ended", ended_at: (/* @__PURE__ */ new Date()).toISOString(), selected_member_id: null }).eq("id", circleRow.id);
+      await supabaseAdmin2.from("circle_members").update({ status: "removed" }).eq("circle_id", circleRow.id).neq("id", member.id).in("status", ["active", "pending"]);
+      await logEvent(
+        String(circleRow.id),
+        "game_ended",
+        member.displayName,
+        `${member.displayName} ended the game and removed everyone from the room.`
+      );
     } else if (action === "toggle-save") {
       await supabaseAdmin2.from("circles").update({ saved: !Boolean(circleRow.saved) }).eq("id", circleRow.id);
     } else if (action === "increase-capacity") {
@@ -3170,6 +3780,10 @@ function registerCirclesRoutes(app, deps) {
       member.displayName,
       `${member.displayName} spun the bottle \u2192 landed on ${chosenPlayer.displayName}. ${member.displayName} asks: Truth or Dare?`
     );
+    if (chosenPlayer.userId && chosenPlayer.id !== member.id && chosenPlayer.userId !== member.userId) {
+      void dispatchServerPush2(chosenPlayer.userId, "circle_turn", String(circleRow.room_code)).catch(() => {
+      });
+    }
     const { data: freshCircle } = await supabaseAdmin2.from("circles").select("*").eq("id", circleRow.id).single();
     const snapshot = await loadSnapshot(freshCircle || circleRow, member);
     res.json(snapshot);
@@ -3226,6 +3840,11 @@ function registerCirclesRoutes(app, deps) {
         res.status(409).json({ error: "This round is not waiting for a Truth or Dare choice." });
         return;
       }
+      if (currentRound.choice) {
+        const snapshot2 = await loadSnapshot(circleRow, member);
+        res.json(snapshot2);
+        return;
+      }
       if (!canMemberChooseChallenge(member, currentRound, activeMembers)) {
         const selected = activeMembers.find((m) => m.id === currentRound.selectedMemberId);
         res.status(403).json({
@@ -3238,7 +3857,36 @@ function registerCirclesRoutes(app, deps) {
     const choice = rawChoice === "truth" || rawChoice === "dare" || rawChoice === "group" ? rawChoice : "ai_surprise";
     const category = cleanText(body?.category, 40) || void 0;
     const customHostPrompt = member.role === "host" ? cleanText(body?.customHostPrompt, 160) : void 0;
-    const requestedType = choice === "group" || currentRound.eventType === "everybody_plays" ? "group_challenge" : currentRound.eventType === "hot_seat" ? "hot_seat" : choice === "truth" || choice === "dare" ? choice : Math.random() > 0.5 ? "truth" : "dare";
+    const isGroupInstant = choice === "group" || currentRound.eventType === "everybody_plays";
+    const questioner = activeMembers.find(
+      (m) => m.id === currentRound.secondaryMemberId && m.id !== currentRound.selectedMemberId && m.role !== "spectator"
+    );
+    const hostFallback = activeMembers.find((m) => m.role === "host");
+    const assignedQuestioner = questioner || hostFallback || null;
+    if (!reroll && !isGroupInstant && !customHostPrompt && assignedQuestioner) {
+      const { data: lockedRound, error: lockErr } = await supabaseAdmin2.from("circle_rounds").update({ choice }).eq("id", currentRound.id).eq("status", "awaiting_choice").is("choice", null).select("id").maybeSingle();
+      if (lockErr) {
+        res.status(500).json({ error: "Could not save your choice. Please try again." });
+        return;
+      }
+      if (!lockedRound) {
+        const snapshot3 = await loadSnapshot(circleRow, member);
+        res.json(snapshot3);
+        return;
+      }
+      const choiceLabel2 = choice === "dare" ? "Dare" : choice === "truth" ? "Truth" : "Surprise";
+      const actionVerb = choice === "dare" ? "give a dare" : choice === "truth" ? "ask a truth question" : "send a Truth or Dare";
+      await logEvent(
+        String(circleRow.id),
+        "choice_selected",
+        member.displayName,
+        `${member.displayName} chose ${choiceLabel2}! ${assignedQuestioner.displayName}, ${actionVerb}.`
+      );
+      const snapshot2 = await loadSnapshot(circleRow, member);
+      res.json(snapshot2);
+      return;
+    }
+    const requestedType = isGroupInstant ? "group_challenge" : currentRound.eventType === "hot_seat" ? "hot_seat" : choice === "truth" || choice === "dare" ? choice : Math.random() > 0.5 ? "truth" : "dare";
     const [prevRes, fallbackPool] = await Promise.all([
       supabaseAdmin2.from("circle_challenges").select("challenge_text").eq("circle_id", circleRow.id).order("created_at", { ascending: false }).limit(15),
       getFallbackPool()
@@ -3283,6 +3931,156 @@ function registerCirclesRoutes(app, deps) {
       "challenge_ready",
       member.displayName,
       `${member.displayName} chose ${choiceLabel}: ${aiRes.challenge.title}`
+    );
+    const snapshot = await loadSnapshot(circleRow, member);
+    res.json(snapshot);
+  });
+  app.post("/api/circles/:code/ask", async (req, res) => {
+    if (!supabaseAdmin2) {
+      sendMigrationRequired(res);
+      return;
+    }
+    const code = normalizeRoomCode(String(req.params.code || ""));
+    const { data: circleRow } = await supabaseAdmin2.from("circles").select("*").eq("room_code", code).maybeSingle();
+    if (!circleRow) {
+      res.status(404).json({ error: "Circle not found." });
+      return;
+    }
+    if (circleRow.status !== "playing") {
+      res.status(409).json({ error: "The game is not currently active." });
+      return;
+    }
+    const { member } = await resolveCallerMember(req, String(circleRow.id));
+    if (!member || member.role === "spectator") {
+      res.status(403).json({ error: "Join the Circle as a player first." });
+      return;
+    }
+    const rate = await enforceRateLimit2(hashBucket2("circle-ask", member.id), 20, 60);
+    if (!rate.ok) {
+      sendRateLimitResponse2(res, rate);
+      return;
+    }
+    const [{ data: currentRoundRow }, { data: activeMembersRows }] = await Promise.all([
+      supabaseAdmin2.from("circle_rounds").select("*").eq("circle_id", circleRow.id).order("round_number", { ascending: false }).limit(1).maybeSingle(),
+      supabaseAdmin2.from("circle_members").select("*").eq("circle_id", circleRow.id).eq("status", "active")
+    ]);
+    if (!currentRoundRow) {
+      res.status(400).json({ error: "Spin the bottle first." });
+      return;
+    }
+    const currentRound = mapRoundRow(currentRoundRow);
+    const activeMembers = (activeMembersRows || []).map((r) => mapMemberRow(r));
+    const body = req.body;
+    const requestedRoundId = cleanText(body?.roundId, 64);
+    if (requestedRoundId && requestedRoundId !== currentRound.id) {
+      res.status(409).json({ error: "A new round has started. Syncing..." });
+      return;
+    }
+    if (currentRound.challengeId) {
+      const snapshot2 = await loadSnapshot(circleRow, member);
+      res.json(snapshot2);
+      return;
+    }
+    if (currentRound.status !== "awaiting_choice" || !currentRound.choice) {
+      res.status(409).json({ error: "Wait for the selected player to choose Truth or Dare first." });
+      return;
+    }
+    if (!canMemberAskQuestion(member, currentRound, activeMembers)) {
+      const questioner = activeMembers.find((m) => m.id === currentRound.secondaryMemberId);
+      res.status(403).json({
+        error: questioner ? `Waiting for ${questioner.displayName} to send the ${currentRound.choice === "dare" ? "dare" : "question"}.` : "Only the Questioner can send the question or dare."
+      });
+      return;
+    }
+    const mode = cleanText(body?.mode, 16) === "suggested" ? "suggested" : "custom";
+    const rawPrompt = cleanText(body?.promptText, 360);
+    const category = cleanText(body?.category, 40) || void 0;
+    const overrideType = cleanText(body?.challengeType, 16);
+    const requestedType = currentRound.eventType === "hot_seat" ? "hot_seat" : currentRound.choice === "truth" ? "truth" : currentRound.choice === "dare" ? "dare" : overrideType === "dare" ? "dare" : "truth";
+    const intensity = VALID_INTENSITIES2.has(circleRow.intensity) ? circleRow.intensity : "spicy";
+    const selectedPlayer = activeMembers.find((m) => m.id === currentRound.selectedMemberId);
+    let challengeInsert;
+    let logTitle;
+    if (mode === "custom") {
+      if (rawPrompt.length < 5) {
+        res.status(400).json({
+          error: `Type a ${requestedType === "dare" ? "dare" : "question"} (at least 5 characters).`
+        });
+        return;
+      }
+      if (!isChallengeTextSafe(rawPrompt)) {
+        res.status(400).json({ error: "Please keep your question or dare friendly and safe." });
+        return;
+      }
+      const label = requestedType === "dare" ? "Dare" : "Truth";
+      const title = `${label} from ${member.displayName}`.slice(0, 80);
+      challengeInsert = {
+        circle_id: circleRow.id,
+        round_number: currentRound.roundNumber,
+        challenge_type: requestedType,
+        category: (category && category.length >= 2 ? category : "Custom").slice(0, 40),
+        intensity,
+        title,
+        challenge_text: rawPrompt,
+        estimated_duration: requestedType === "dare" ? "45 sec" : "30 sec",
+        target_type: "single",
+        requires_answer: true,
+        source: "host_custom",
+        custom_prompt: rawPrompt
+      };
+      logTitle = title;
+    } else {
+      const [prevRes, fallbackPool] = await Promise.all([
+        supabaseAdmin2.from("circle_challenges").select("challenge_text").eq("circle_id", circleRow.id).order("created_at", { ascending: false }).limit(15),
+        getFallbackPool()
+      ]);
+      const aiRes = await generateSafeCircleChallenge({
+        type: requestedType,
+        intensity,
+        category,
+        specialEvent: currentRound.eventType,
+        playerNames: activeMembers.map((p) => p.displayName),
+        previousChallenges: (prevRes.data || []).map((p) => String(p.challenge_text)),
+        fallbackPool
+      });
+      void logAiUsage("circle_challenge", String(circleRow.id), aiRes.source, aiRes.latencyMs);
+      challengeInsert = {
+        circle_id: circleRow.id,
+        round_number: currentRound.roundNumber,
+        challenge_type: aiRes.challenge.type,
+        category: aiRes.challenge.category,
+        intensity: aiRes.challenge.intensity,
+        title: aiRes.challenge.title,
+        challenge_text: aiRes.challenge.challenge,
+        estimated_duration: aiRes.challenge.estimated_duration,
+        target_type: aiRes.challenge.target_type,
+        requires_answer: aiRes.challenge.requires_answer,
+        source: aiRes.source,
+        custom_prompt: null
+      };
+      logTitle = aiRes.challenge.title;
+    }
+    const { data: challengeRow, error: chErr } = await supabaseAdmin2.from("circle_challenges").insert(challengeInsert).select("*").single();
+    if (chErr || !challengeRow) {
+      res.status(500).json({ error: "Could not send question. Please try again." });
+      return;
+    }
+    const { data: updatedRound } = await supabaseAdmin2.from("circle_rounds").update({
+      challenge_id: challengeRow.id,
+      status: "active_challenge"
+    }).eq("id", currentRound.id).eq("status", "awaiting_choice").is("challenge_id", null).select("id").maybeSingle();
+    if (!updatedRound) {
+      await supabaseAdmin2.from("circle_challenges").delete().eq("id", challengeRow.id);
+      const snapshot2 = await loadSnapshot(circleRow, member);
+      res.json(snapshot2);
+      return;
+    }
+    const verb = requestedType === "dare" ? "dared" : "asked";
+    await logEvent(
+      String(circleRow.id),
+      "challenge_ready",
+      member.displayName,
+      selectedPlayer ? `${member.displayName} ${verb} ${selectedPlayer.displayName}: ${logTitle}` : `${member.displayName} sent: ${logTitle}`
     );
     const snapshot = await loadSnapshot(circleRow, member);
     res.json(snapshot);
@@ -3463,6 +4261,122 @@ function registerCirclesRoutes(app, deps) {
     });
     res.json({ ok: true });
   });
+  app.post("/api/circles/:code/chat", async (req, res) => {
+    if (!supabaseAdmin2) {
+      sendMigrationRequired(res);
+      return;
+    }
+    const code = normalizeRoomCode(String(req.params.code || ""));
+    const { data: circleRow } = await supabaseAdmin2.from("circles").select("id, status").eq("room_code", code).maybeSingle();
+    if (!circleRow) {
+      res.status(404).json({ error: "Circle not found." });
+      return;
+    }
+    if (circleRow.status === "ended") {
+      res.status(409).json({ error: "This game has ended." });
+      return;
+    }
+    const { member } = await resolveCallerMember(req, String(circleRow.id));
+    if (!member || member.status !== "active") {
+      res.status(403).json({ error: "Join the Circle first to chat." });
+      return;
+    }
+    const rate = await enforceRateLimit2(hashBucket2("circle-chat", member.id), 30, 60);
+    if (!rate.ok) {
+      sendRateLimitResponse2(res, rate);
+      return;
+    }
+    const body = req.body;
+    const rawText = typeof body?.text === "string" ? body.text : "";
+    const check = validateCircleChatMessage(rawText);
+    if (!check.ok) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+    const payload = {
+      memberId: member.id,
+      avatarEmoji: member.avatarEmoji
+    };
+    const { data: inserted, error: insErr } = await supabaseAdmin2.from("circle_events").insert({
+      circle_id: circleRow.id,
+      event_kind: "chat_message",
+      actor_name: member.displayName.slice(0, 40),
+      summary: check.text,
+      payload
+    }).select("id, actor_name, summary, payload, created_at").single();
+    if (insErr || !inserted) {
+      res.status(500).json({ error: "Could not send message. Please try again." });
+      return;
+    }
+    const message = {
+      id: String(inserted.id),
+      memberId: member.id,
+      authorName: String(inserted.actor_name || member.displayName),
+      avatarEmoji: member.avatarEmoji,
+      text: String(inserted.summary || check.text),
+      createdAt: String(inserted.created_at || (/* @__PURE__ */ new Date()).toISOString()),
+      reactions: {}
+    };
+    res.json({ message });
+  });
+  app.post("/api/circles/:code/chat/:messageId/react", async (req, res) => {
+    if (!supabaseAdmin2) {
+      sendMigrationRequired(res);
+      return;
+    }
+    const code = normalizeRoomCode(String(req.params.code || ""));
+    const messageId = String(req.params.messageId || "");
+    if (!UUID_RE3.test(messageId)) {
+      res.status(400).json({ error: "Invalid message ID." });
+      return;
+    }
+    const { data: circleRow } = await supabaseAdmin2.from("circles").select("id, status").eq("room_code", code).maybeSingle();
+    if (!circleRow) {
+      res.status(404).json({ error: "Circle not found." });
+      return;
+    }
+    if (circleRow.status === "ended") {
+      res.status(409).json({ error: "This game has ended." });
+      return;
+    }
+    const { member } = await resolveCallerMember(req, String(circleRow.id));
+    if (!member || member.status !== "active") {
+      res.status(403).json({ error: "Join the Circle first to react." });
+      return;
+    }
+    const rate = await enforceRateLimit2(hashBucket2("circle-chat-react", member.id), 40, 60);
+    if (!rate.ok) {
+      sendRateLimitResponse2(res, rate);
+      return;
+    }
+    const body = req.body;
+    const emoji = typeof body?.emoji === "string" ? body.emoji : "";
+    if (!isAllowedChatReaction(emoji)) {
+      res.status(400).json({ error: "Unsupported reaction emoji." });
+      return;
+    }
+    const { data: eventRow, error: fetchErr } = await supabaseAdmin2.from("circle_events").select("id, payload").eq("id", messageId).eq("circle_id", circleRow.id).eq("event_kind", "chat_message").maybeSingle();
+    if (fetchErr || !eventRow) {
+      res.status(404).json({ error: "Message not found." });
+      return;
+    }
+    const existingPayload = eventRow.payload && typeof eventRow.payload === "object" ? eventRow.payload : {};
+    const nextReactions = toggleChatReaction(
+      normalizeChatReactions(existingPayload.reactions),
+      emoji,
+      member.id
+    );
+    const nextPayload = {
+      ...existingPayload,
+      reactions: nextReactions
+    };
+    const { error: updErr } = await supabaseAdmin2.from("circle_events").update({ payload: nextPayload }).eq("id", messageId).eq("circle_id", circleRow.id).eq("event_kind", "chat_message");
+    if (updErr) {
+      res.status(500).json({ error: "Could not update reaction. Please try again." });
+      return;
+    }
+    res.json({ messageId, reactions: nextReactions });
+  });
   app.post("/api/circles/:code/report", async (req, res) => {
     if (!supabaseAdmin2) {
       sendMigrationRequired(res);
@@ -3567,6 +4481,1198 @@ function registerCirclesRoutes(app, deps) {
   });
 }
 
+// server/feedbackRoutes.ts
+import crypto4 from "node:crypto";
+
+// src/config/monthlyGames.ts
+var MONTHLY_GAMES = {
+  hot_seat: {
+    id: "hot_seat",
+    title: "Hot Seat",
+    description: "Take turns answering questions from the group.",
+    releaseWindow: "Wave 1 \xB7 Target +5 months",
+    enabled: false,
+    appRoute: "/games/hot-seat",
+    publicRoute: "/hot-seat/:code",
+    pageFile: "src/pages/HotSeatPage.tsx"
+  },
+  this_or_that: {
+    id: "this_or_that",
+    title: "This or That",
+    description: "Pick between two choices and compare answers.",
+    releaseWindow: "Wave 2 \xB7 Target +10 months",
+    enabled: false,
+    appRoute: "/games/this-or-that",
+    publicRoute: "/poll/:code",
+    pageFile: "src/pages/ThisOrThatPage.tsx"
+  },
+  quiz: {
+    id: "quiz",
+    title: "Who Knows Me Better?",
+    description: "See which friend knows you best.",
+    releaseWindow: "Wave 3 \xB7 Target +15 months",
+    enabled: false,
+    appRoute: "/games/quiz",
+    publicRoute: "/quiz/:code",
+    pageFile: "src/pages/PersonalityQuizPage.tsx"
+  },
+  complete_sentence: {
+    id: "complete_sentence",
+    title: "Complete the Sentence",
+    description: "Finish prompts with your own take.",
+    releaseWindow: "Wave 4 \xB7 Target +20 months",
+    enabled: false,
+    appRoute: "/games/sentences",
+    publicRoute: "/sentence/:code",
+    pageFile: "src/pages/CompleteSentencePage.tsx"
+  },
+  rate_me: {
+    id: "rate_me",
+    title: "Rate Me",
+    description: "Get friendly ratings from 1 to 10.",
+    releaseWindow: "Wave 5 \xB7 Target +25 months",
+    enabled: false,
+    appRoute: "/games/rate-me",
+    publicRoute: "/rate/:code",
+    pageFile: "src/pages/RateMePage.tsx"
+  },
+  guess_who: {
+    id: "guess_who",
+    title: "Guess Who?",
+    description: "Match anonymous messages to friends.",
+    releaseWindow: "Wave 6 \xB7 Target +30 months",
+    enabled: false,
+    appRoute: "/inbox",
+    pageFile: "src/components/GuessWhoPanel.tsx"
+  },
+  daily_drop: {
+    id: "daily_drop",
+    title: "Daily Whisper",
+    description: "Today's shared question for everyone.",
+    releaseWindow: "Wave 7 \xB7 Target +35 months",
+    enabled: false,
+    appRoute: "/daily-drop",
+    pageFile: "src/pages/DailyDropPage.tsx"
+  },
+  discover: {
+    id: "discover",
+    title: "Discover",
+    description: "Browse public games and prompts shared by players.",
+    releaseWindow: "Wave 8 \xB7 Target +40 months",
+    enabled: false,
+    appRoute: "/discover",
+    pageFile: "src/pages/DiscoverPage.tsx"
+  }
+};
+var MONTHLY_GAME_IDS = Object.keys(MONTHLY_GAMES);
+function isMonthlyGameId(value) {
+  return value in MONTHLY_GAMES;
+}
+function getDefaultFeatureFlags() {
+  const flags = {};
+  for (const id of MONTHLY_GAME_IDS) {
+    flags[id] = MONTHLY_GAMES[id].enabled;
+  }
+  return flags;
+}
+
+// src/utils/feedback.ts
+var FEEDBACK_CATEGORIES = [
+  {
+    id: "general",
+    label: "General Feedback",
+    placeholder: "Tell us how Whisper feels overall..."
+  },
+  {
+    id: "like",
+    label: "What I Like",
+    placeholder: "What parts of Whisper do you enjoy most?"
+  },
+  {
+    id: "dislike",
+    label: "What I Dislike",
+    placeholder: "What feels frustrating or needs rethinking?"
+  },
+  {
+    id: "feature_request",
+    label: "Feature Request",
+    placeholder: "What game or feature should we add next?"
+  },
+  {
+    id: "improvement",
+    label: "Improvement Suggestion",
+    placeholder: "How can we make an existing feature better?"
+  },
+  {
+    id: "bug_report",
+    label: "Bug Report",
+    placeholder: "What went wrong and what were you doing when it happened?"
+  }
+];
+var FEEDBACK_MESSAGE_MIN = 10;
+var FEEDBACK_MESSAGE_MAX = 2e3;
+var FEEDBACK_DETAILS_MAX = 2e3;
+var FEEDBACK_ADMIN_NOTE_MAX = 1e3;
+var FEEDBACK_OFFICIAL_EMAIL = "bignate09129607331@gmail.com";
+var FEEDBACK_EMAIL_SUBJECT = "New Whisper User Feedback";
+var CATEGORY_SET = new Set(FEEDBACK_CATEGORIES.map((c) => c.id));
+var STATUS_SET = /* @__PURE__ */ new Set(["new", "reviewed", "resolved"]);
+var EMAIL_BASIC_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+function sanitizeHeaderEmail(value) {
+  if (typeof value !== "string") return null;
+  const cleaned = value.trim();
+  if (!cleaned || cleaned.length > 254 || /[\r\n]/.test(cleaned)) return null;
+  if (!EMAIL_BASIC_RE.test(cleaned)) return null;
+  return cleaned;
+}
+function isValidFeedbackCategory(value) {
+  return typeof value === "string" && CATEGORY_SET.has(value);
+}
+function isValidFeedbackStatus(value) {
+  return typeof value === "string" && STATUS_SET.has(value);
+}
+function getFeedbackCategoryLabel(category) {
+  return FEEDBACK_CATEGORIES.find((c) => c.id === category)?.label || "General Feedback";
+}
+function validateFeedbackInput(raw) {
+  if (!isValidFeedbackCategory(raw.category)) {
+    return { ok: false, error: "Please select a feedback category." };
+  }
+  const message = typeof raw.message === "string" ? raw.message.trim().replace(/\r\n/g, "\n") : "";
+  if (message.length < FEEDBACK_MESSAGE_MIN) {
+    return {
+      ok: false,
+      error: `Please write at least ${FEEDBACK_MESSAGE_MIN} characters so we can act on your feedback.`
+    };
+  }
+  if (message.length > FEEDBACK_MESSAGE_MAX) {
+    return {
+      ok: false,
+      error: `Feedback message must be ${FEEDBACK_MESSAGE_MAX} characters or fewer.`
+    };
+  }
+  const details = typeof raw.details === "string" ? raw.details.trim().replace(/\r\n/g, "\n") : "";
+  if (details.length > FEEDBACK_DETAILS_MAX) {
+    return {
+      ok: false,
+      error: `Additional details must be ${FEEDBACK_DETAILS_MAX} characters or fewer.`
+    };
+  }
+  let contactEmail = null;
+  if (typeof raw.contactEmail === "string" && raw.contactEmail.trim()) {
+    const valid = sanitizeHeaderEmail(raw.contactEmail);
+    if (!valid) {
+      return { ok: false, error: "Please enter a valid email address or leave it blank." };
+    }
+    contactEmail = valid;
+  }
+  const rawName = typeof raw.senderName === "string" ? raw.senderName.replace(/[\r\n\t]+/g, " ").trim() : "";
+  const senderName = rawName ? rawName.slice(0, 80) : null;
+  return { ok: true, category: raw.category, message, details, contactEmail, senderName };
+}
+function escapeHtml2(input) {
+  return input.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function buildFeedbackFingerprint(category, message, details = "") {
+  const norm = (s) => s.trim().toLowerCase().replace(/\s+/g, " ");
+  return `${norm(category)}|${norm(message)}|${norm(details)}`;
+}
+function buildFeedbackEmailContent(params) {
+  const categoryLabel = getFeedbackCategoryLabel(params.category);
+  const safeName = (params.displayName || "").trim();
+  const safeUsername = (params.username || "").trim();
+  const who = safeName && safeUsername ? `${safeName} (@${safeUsername})` : safeUsername ? `@${safeUsername}` : safeName || "Whisper User";
+  const emailDisplay = (params.userEmail || "").trim() || "Not provided";
+  const submittedAt = new Date(params.createdAt);
+  const dateDisplay = Number.isNaN(submittedAt.getTime()) ? params.createdAt : submittedAt.toUTCString();
+  const detailsText = (params.details || "").trim();
+  const textLines = [
+    FEEDBACK_EMAIL_SUBJECT,
+    "----------------------------------------",
+    `Feedback ID: ${params.id}`,
+    `Category: ${categoryLabel}`,
+    `User: ${who}`,
+    `User Email: ${emailDisplay}`,
+    `Submitted: ${dateDisplay}`,
+    "",
+    "Message:",
+    params.message
+  ];
+  if (detailsText) {
+    textLines.push("", "Additional Details:", detailsText);
+  }
+  const html = `
+<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #151326; background: #F7F6FC; padding: 24px;">
+  <div style="max-width: 560px; margin: 0 auto; background: #FFFFFF; border: 1px solid #E6E3F0; border-radius: 16px; padding: 24px;">
+    <h2 style="margin: 0 0 16px; font-size: 20px; color: #7C3AED;">${escapeHtml2(FEEDBACK_EMAIL_SUBJECT)}</h2>
+    <table style="width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 18px;">
+      <tr><td style="padding: 6px 0; color: #5B5672; width: 130px;">Category</td><td style="padding: 6px 0; font-weight: 600;">${escapeHtml2(categoryLabel)}</td></tr>
+      <tr><td style="padding: 6px 0; color: #5B5672;">User</td><td style="padding: 6px 0;">${escapeHtml2(who)}</td></tr>
+      <tr><td style="padding: 6px 0; color: #5B5672;">User Email</td><td style="padding: 6px 0;">${escapeHtml2(emailDisplay)}</td></tr>
+      <tr><td style="padding: 6px 0; color: #5B5672;">Submitted</td><td style="padding: 6px 0;">${escapeHtml2(dateDisplay)}</td></tr>
+      <tr><td style="padding: 6px 0; color: #5B5672;">Feedback ID</td><td style="padding: 6px 0; font-family: monospace; font-size: 12px;">${escapeHtml2(params.id)}</td></tr>
+    </table>
+    <div style="background: #F7F6FC; border: 1px solid #E6E3F0; border-radius: 12px; padding: 14px 16px;">
+      <p style="margin: 0 0 6px; font-size: 12px; font-weight: 600; color: #5B5672; text-transform: uppercase;">Message</p>
+      <p style="margin: 0; font-size: 15px; line-height: 1.5; white-space: pre-wrap;">${escapeHtml2(params.message)}</p>
+    </div>
+    ${detailsText ? `<div style="margin-top: 12px; background: #F7F6FC; border: 1px solid #E6E3F0; border-radius: 12px; padding: 14px 16px;">
+      <p style="margin: 0 0 6px; font-size: 12px; font-weight: 600; color: #5B5672; text-transform: uppercase;">Additional Details</p>
+      <p style="margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap;">${escapeHtml2(detailsText)}</p>
+    </div>` : ""}
+  </div>
+</div>`.trim();
+  return {
+    subject: FEEDBACK_EMAIL_SUBJECT,
+    text: textLines.join("\n"),
+    html
+  };
+}
+
+// server/feedbackRoutes.ts
+var UUID_RE4 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+var DUPLICATE_WINDOW_MS = 2 * 60 * 1e3;
+function getClientIp(req) {
+  const fwd = req.headers["x-forwarded-for"];
+  const first = Array.isArray(fwd) ? fwd[0] : typeof fwd === "string" ? fwd.split(",")[0] : "";
+  return (first || req.socket?.remoteAddress || "unknown").trim().slice(0, 80);
+}
+function cleanEnv2(value) {
+  return (value || "").trim().replace(/^["']|["']$/g, "").trim();
+}
+function isMissingTableError3(err) {
+  if (!err || typeof err !== "object") return false;
+  const e = err;
+  const code = typeof e.code === "string" ? e.code : "";
+  const msg = typeof e.message === "string" ? e.message : "";
+  return code === "PGRST205" || code === "42P01" || /could not find the table|relation .* does not exist/i.test(msg);
+}
+async function sendFeedbackNotificationEmail(params) {
+  const toEmail = sanitizeHeaderEmail(cleanEnv2(process.env.FEEDBACK_NOTIFY_EMAIL)) || FEEDBACK_OFFICIAL_EMAIL;
+  const email = buildFeedbackEmailContent(params);
+  return sendTransactionalEmail({
+    to: toEmail,
+    subject: email.subject,
+    text: email.text,
+    html: email.html,
+    replyTo: sanitizeHeaderEmail(params.userEmail),
+    tag: `feedback/${params.id}`
+  });
+}
+function registerFeedbackRoutes(app, deps) {
+  const {
+    supabaseAdmin: supabaseAdmin2,
+    hashBucket: hashBucket2,
+    enforceRateLimit: enforceRateLimit2,
+    sendRateLimitResponse: sendRateLimitResponse2,
+    verifyAuthenticatedCaller: verifyAuthenticatedCaller2,
+    verifyAdminCaller: verifyAdminCaller2,
+    writeAdminAuditLog: writeAdminAuditLog2
+  } = deps;
+  const recentFingerprints = /* @__PURE__ */ new Map();
+  app.get("/api/features", async (_req, res) => {
+    const flags = getDefaultFeatureFlags();
+    if (!supabaseAdmin2) {
+      res.json({ flags, source: "defaults" });
+      return;
+    }
+    const { data, error } = await supabaseAdmin2.from("feature_flags").select("id, enabled");
+    if (error) {
+      if (!isMissingTableError3(error)) {
+        console.warn("[features] Could not read feature_flags:", error.message);
+      }
+      res.json({ flags, source: "defaults" });
+      return;
+    }
+    for (const row of data || []) {
+      const id = String(row.id || "");
+      if (isMonthlyGameId(id)) {
+        flags[id] = Boolean(row.enabled);
+      }
+    }
+    res.json({ flags, source: "database" });
+  });
+  app.get("/api/admin/features", async (req, res) => {
+    const auth = await verifyAdminCaller2(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    const flagMap = getDefaultFeatureFlags();
+    const updatedMap = /* @__PURE__ */ new Map();
+    let migrationRequired = false;
+    if (supabaseAdmin2) {
+      const { data, error } = await supabaseAdmin2.from("feature_flags").select("id, enabled, updated_at");
+      if (error) {
+        if (isMissingTableError3(error)) {
+          migrationRequired = true;
+        } else {
+          res.status(500).json({ error: "Could not load feature flags." });
+          return;
+        }
+      } else {
+        for (const row of data || []) {
+          const id = String(row.id || "");
+          if (isMonthlyGameId(id)) {
+            flagMap[id] = Boolean(row.enabled);
+            if (row.updated_at) updatedMap.set(id, String(row.updated_at));
+          }
+        }
+      }
+    }
+    const features = Object.values(MONTHLY_GAMES).map((entry) => ({
+      id: entry.id,
+      title: entry.title,
+      description: entry.description,
+      releaseWindow: entry.releaseWindow,
+      appRoute: entry.appRoute,
+      enabled: flagMap[entry.id],
+      updatedAt: updatedMap.get(entry.id) || null
+    }));
+    res.json({ features, migrationRequired });
+  });
+  app.patch("/api/admin/features/:id", async (req, res) => {
+    const auth = await verifyAdminCaller2(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.status(503).json({ error: "Database is not configured on the server yet." });
+      return;
+    }
+    const id = String(req.params.id || "");
+    if (!isMonthlyGameId(id)) {
+      res.status(400).json({ error: "Unknown feature ID." });
+      return;
+    }
+    const body = req.body;
+    if (typeof body?.enabled !== "boolean") {
+      res.status(400).json({ error: "Please specify enabled as true or false." });
+      return;
+    }
+    const meta = MONTHLY_GAMES[id];
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const { data, error } = await supabaseAdmin2.from("feature_flags").upsert(
+      {
+        id,
+        title: meta.title,
+        enabled: body.enabled,
+        release_window: meta.releaseWindow,
+        updated_by: auth.userId,
+        updated_at: nowIso
+      },
+      { onConflict: "id" }
+    ).select("id, enabled, updated_at").single();
+    if (error || !data) {
+      if (isMissingTableError3(error)) {
+        res.status(503).json({
+          error: "Feature release table is not ready yet. Run migration 0009 in Supabase first.",
+          migrationRequired: true
+        });
+        return;
+      }
+      res.status(500).json({ error: "Could not update feature visibility." });
+      return;
+    }
+    await writeAdminAuditLog2(auth.userId, "toggle_feature_flag", "feature", id, {
+      enabled: body.enabled,
+      title: meta.title
+    });
+    res.json({
+      feature: {
+        id,
+        title: meta.title,
+        enabled: Boolean(data.enabled),
+        updatedAt: String(data.updated_at || nowIso)
+      }
+    });
+  });
+  app.get("/api/feedback/status", async (_req, res) => {
+    const emailConfigured = isEmailProviderConfigured();
+    if (!supabaseAdmin2) {
+      res.json({ storageReady: false, migrationRequired: true, emailConfigured });
+      return;
+    }
+    const { error } = await supabaseAdmin2.from("feedback").select("id").limit(1);
+    if (error) {
+      if (isMissingTableError3(error)) {
+        res.json({ storageReady: false, migrationRequired: true, emailConfigured });
+        return;
+      }
+      res.json({ storageReady: false, migrationRequired: false, emailConfigured });
+      return;
+    }
+    res.json({ storageReady: true, migrationRequired: false, emailConfigured });
+  });
+  app.post("/api/feedback", async (req, res) => {
+    const authHeader = req.headers.authorization;
+    const hasBearer = typeof authHeader === "string" && authHeader.startsWith("Bearer ");
+    const auth = hasBearer ? await verifyAuthenticatedCaller2(req) : null;
+    const callerUserId = auth && auth.ok ? auth.userId : null;
+    const rateKey = callerUserId ? hashBucket2("feedback-submit", callerUserId) : hashBucket2("feedback-guest-ip", getClientIp(req));
+    const maxHits = callerUserId ? 6 : 4;
+    const rate = await enforceRateLimit2(rateKey, maxHits, 600);
+    if (!rate.ok) {
+      sendRateLimitResponse2(res, rate);
+      return;
+    }
+    const body = req.body;
+    const validation = validateFeedbackInput({
+      category: body?.category,
+      message: body?.message,
+      details: body?.details,
+      contactEmail: body?.contactEmail,
+      senderName: body?.senderName
+    });
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const fingerprint = hashBucket2(
+      "feedback-dup",
+      `${callerUserId || getClientIp(req)}:${buildFeedbackFingerprint(validation.category, validation.message, validation.details)}`
+    );
+    const now = Date.now();
+    const lastSent = recentFingerprints.get(fingerprint);
+    if (lastSent && now - lastSent < DUPLICATE_WINDOW_MS) {
+      res.status(409).json({
+        error: "We already received this exact feedback a moment ago. Thank you!"
+      });
+      return;
+    }
+    let username = null;
+    let displayName = validation.senderName;
+    let safeUserEmail = validation.contactEmail;
+    if (callerUserId && supabaseAdmin2) {
+      const [profileRes, emailStatusRes] = await Promise.all([
+        supabaseAdmin2.from("profiles").select("username, display_name").eq("id", callerUserId).maybeSingle(),
+        supabaseAdmin2.rpc("get_user_email_status", { p_user_id: callerUserId })
+      ]);
+      let accountEmail = "";
+      if (!emailStatusRes.error) {
+        const emailRow = Array.isArray(emailStatusRes.data) ? emailStatusRes.data[0] : null;
+        accountEmail = emailRow && typeof emailRow.email === "string" && emailRow.email.trim() || emailRow && typeof emailRow.backup_email === "string" && emailRow.backup_email.trim() || "";
+      } else {
+        const recoveryRes = await supabaseAdmin2.rpc("get_recovery_status", { p_user_id: callerUserId });
+        const backupRow = Array.isArray(recoveryRes.data) ? recoveryRes.data[0] : null;
+        accountEmail = backupRow && typeof backupRow.backup_email === "string" ? backupRow.backup_email.trim() : "";
+      }
+      const authUserRes = await supabaseAdmin2.auth.admin.getUserById(callerUserId).catch(() => null);
+      const authEmail = authUserRes?.data?.user?.email || "";
+      safeUserEmail = validation.contactEmail || accountEmail || (authEmail && !authEmail.endsWith("@accounts.hushdrop.internal") ? authEmail : "") || null;
+      username = profileRes.data?.username ? String(profileRes.data.username) : null;
+      displayName = profileRes.data?.display_name ? String(profileRes.data.display_name) : validation.senderName;
+    }
+    let feedbackId = `fb-${crypto4.randomUUID()}`;
+    let createdAt = (/* @__PURE__ */ new Date()).toISOString();
+    let savedToDb = false;
+    if (supabaseAdmin2 && callerUserId) {
+      const { data: inserted, error: insErr } = await supabaseAdmin2.from("feedback").insert({
+        user_id: callerUserId,
+        username,
+        display_name: displayName,
+        user_email: safeUserEmail,
+        category: validation.category,
+        message: validation.message,
+        details: validation.details,
+        status: "new"
+      }).select("id, category, message, details, status, created_at").single();
+      if (!insErr && inserted) {
+        feedbackId = String(inserted.id);
+        createdAt = String(inserted.created_at || createdAt);
+        savedToDb = true;
+      } else if (insErr && !isMissingTableError3(insErr)) {
+        console.error("[feedback/create]", insErr.code, insErr.message);
+      }
+    }
+    recentFingerprints.set(fingerprint, now);
+    for (const [k, ts] of recentFingerprints.entries()) {
+      if (now - ts > DUPLICATE_WINDOW_MS) recentFingerprints.delete(k);
+    }
+    const emailResult = await sendFeedbackNotificationEmail({
+      id: feedbackId,
+      category: validation.category,
+      message: validation.message,
+      details: validation.details,
+      displayName: displayName || (callerUserId ? null : "Guest visitor"),
+      username,
+      userEmail: safeUserEmail,
+      createdAt
+    });
+    if (savedToDb && supabaseAdmin2) {
+      await supabaseAdmin2.from("feedback").update({
+        email_sent: emailResult.status === "sent",
+        email_error: emailResult.status === "sent" ? null : emailResult.error || emailResult.status
+      }).eq("id", feedbackId);
+    }
+    res.status(201).json({
+      ok: true,
+      feedback: {
+        id: feedbackId,
+        category: validation.category,
+        message: validation.message,
+        details: validation.details,
+        status: "new",
+        createdAt
+      },
+      savedToDb,
+      emailStatus: emailResult.status
+    });
+  });
+  app.get("/api/feedback/mine", async (req, res) => {
+    const auth = await verifyAuthenticatedCaller2(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.json({ items: [] });
+      return;
+    }
+    const { data, error } = await supabaseAdmin2.from("feedback").select("id, category, message, details, status, created_at, updated_at").eq("user_id", auth.userId).order("created_at", { ascending: false }).limit(25);
+    if (error) {
+      if (isMissingTableError3(error)) {
+        res.json({ items: [], migrationRequired: true });
+        return;
+      }
+      res.status(500).json({ error: "Could not load your feedback history." });
+      return;
+    }
+    res.json({
+      items: (data || []).map((row) => ({
+        id: String(row.id),
+        category: String(row.category),
+        message: String(row.message || ""),
+        details: String(row.details || ""),
+        status: String(row.status || "new"),
+        createdAt: String(row.created_at || ""),
+        updatedAt: String(row.updated_at || row.created_at || "")
+      }))
+    });
+  });
+  app.get("/api/admin/feedback", async (req, res) => {
+    const auth = await verifyAdminCaller2(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.json({ items: [], migrationRequired: true });
+      return;
+    }
+    let query = supabaseAdmin2.from("feedback").select(
+      "id, user_id, username, display_name, user_email, category, message, details, status, admin_note, email_sent, email_error, created_at, updated_at"
+    ).order("created_at", { ascending: false }).limit(100);
+    const categoryParam = typeof req.query.category === "string" ? req.query.category : "";
+    const statusParam = typeof req.query.status === "string" ? req.query.status : "";
+    if (categoryParam && categoryParam !== "all" && isValidFeedbackCategory(categoryParam)) {
+      query = query.eq("category", categoryParam);
+    }
+    if (statusParam && statusParam !== "all" && isValidFeedbackStatus(statusParam)) {
+      query = query.eq("status", statusParam);
+    }
+    const { data, error } = await query;
+    if (error) {
+      if (isMissingTableError3(error)) {
+        res.json({ items: [], migrationRequired: true });
+        return;
+      }
+      res.status(500).json({ error: "Could not load feedback submissions." });
+      return;
+    }
+    res.json({
+      items: (data || []).map((row) => ({
+        id: String(row.id),
+        userId: row.user_id ? String(row.user_id) : null,
+        username: row.username ? String(row.username) : null,
+        displayName: row.display_name ? String(row.display_name) : null,
+        userEmail: row.user_email ? String(row.user_email) : null,
+        category: String(row.category),
+        message: String(row.message || ""),
+        details: String(row.details || ""),
+        status: String(row.status || "new"),
+        adminNote: String(row.admin_note || ""),
+        emailSent: Boolean(row.email_sent),
+        emailError: row.email_error ? String(row.email_error) : null,
+        createdAt: String(row.created_at || ""),
+        updatedAt: String(row.updated_at || row.created_at || "")
+      }))
+    });
+  });
+  app.patch("/api/admin/feedback/:id", async (req, res) => {
+    const auth = await verifyAdminCaller2(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.status(503).json({ error: "Database is not configured yet." });
+      return;
+    }
+    const id = String(req.params.id || "");
+    if (!UUID_RE4.test(id)) {
+      res.status(400).json({ error: "Invalid feedback ID." });
+      return;
+    }
+    const body = req.body;
+    const status = body?.status;
+    if (!isValidFeedbackStatus(status)) {
+      res.status(400).json({ error: "Invalid feedback status." });
+      return;
+    }
+    const adminNote = typeof body?.adminNote === "string" ? body.adminNote.trim().slice(0, FEEDBACK_ADMIN_NOTE_MAX) : void 0;
+    const patch = {
+      status,
+      updated_at: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    if (adminNote !== void 0) {
+      patch.admin_note = adminNote;
+    }
+    const { data, error } = await supabaseAdmin2.from("feedback").update(patch).eq("id", id).select("id, status, admin_note, updated_at").single();
+    if (error || !data) {
+      res.status(404).json({ error: "Feedback entry not found." });
+      return;
+    }
+    await writeAdminAuditLog2(auth.userId, "update_feedback_status", "feedback", id, {
+      status
+    });
+    res.json({
+      ok: true,
+      id: String(data.id),
+      status: String(data.status),
+      adminNote: String(data.admin_note || ""),
+      updatedAt: String(data.updated_at || "")
+    });
+  });
+}
+
+// server/authEmailRoutes.ts
+import crypto5 from "crypto";
+
+// src/utils/authValidation.ts
+var EMAIL_MAX_LENGTH = 254;
+var PASSWORD_MIN_LENGTH = 6;
+var PASSWORD_MAX_LENGTH = 128;
+var SIMPLE_EMAIL_RE = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"']+\.[^\s@<>()[\]\\,;:"']{2,}$/;
+function normalizeEmail(raw) {
+  return raw.trim().toLowerCase().slice(0, EMAIL_MAX_LENGTH);
+}
+function validateEmailAddress(raw) {
+  const email = normalizeEmail(raw);
+  if (!email) {
+    return { ok: false, error: "Enter your email address." };
+  }
+  if (email.length > EMAIL_MAX_LENGTH || !SIMPLE_EMAIL_RE.test(email)) {
+    return { ok: false, error: "Enter a valid email address." };
+  }
+  return { ok: true, email };
+}
+function validatePasswordPair(password, confirmPassword) {
+  if (password.length < PASSWORD_MIN_LENGTH) {
+    return { ok: false, error: `Choose a password with at least ${PASSWORD_MIN_LENGTH} characters.` };
+  }
+  if (password.length > PASSWORD_MAX_LENGTH) {
+    return { ok: false, error: `Password must be ${PASSWORD_MAX_LENGTH} characters or fewer.` };
+  }
+  if (confirmPassword !== void 0 && password !== confirmPassword) {
+    return { ok: false, error: "Passwords do not match." };
+  }
+  return { ok: true };
+}
+function looksLikeEmail(identifier) {
+  return identifier.includes("@") && identifier.trim().length >= 5 && !identifier.trim().startsWith("@");
+}
+var DEFAULT_EMAIL_PREFERENCES = {
+  accountAlerts: true,
+  gameInvites: true,
+  productUpdates: false,
+  releaseAnnouncements: false,
+  marketingOptInAt: null
+};
+
+// server/authEmailRoutes.ts
+var VERIFICATION_TTL_MS = 24 * 60 * 60 * 1e3;
+var RESET_TTL_MS = 60 * 60 * 1e3;
+function hashOneTimeToken(prefix, token) {
+  return crypto5.createHash("sha256").update(`hushdrop-${prefix}:${token.trim()}`).digest("hex");
+}
+function generateOneTimeToken() {
+  return crypto5.randomBytes(24).toString("base64url");
+}
+function isMissingMigrationError(err) {
+  if (!err || typeof err !== "object") return false;
+  const e = err;
+  const code = typeof e.code === "string" ? e.code : "";
+  const msg = typeof e.message === "string" ? e.message : "";
+  return code === "PGRST202" || code === "PGRST205" || code === "42883" || code === "42P01" || /could not find the function|could not find the table|relation .* does not exist/i.test(msg);
+}
+async function ensureEmailPreferencesRow(supabaseAdmin2, userId, marketingOptIn) {
+  try {
+    const { data: existing } = await supabaseAdmin2.from("email_preferences").select("unsubscribe_token").eq("user_id", userId).maybeSingle();
+    if (existing?.unsubscribe_token) {
+      return String(existing.unsubscribe_token);
+    }
+    const token = generateOneTimeToken();
+    const optedIn = Boolean(marketingOptIn);
+    await supabaseAdmin2.from("email_preferences").insert({
+      user_id: userId,
+      account_alerts: true,
+      game_invites: true,
+      product_updates: optedIn,
+      release_announcements: optedIn,
+      marketing_opt_in_at: optedIn ? (/* @__PURE__ */ new Date()).toISOString() : null,
+      unsubscribe_token: token
+    });
+    return token;
+  } catch {
+    return null;
+  }
+}
+function registerAuthEmailRoutes(app, deps) {
+  const {
+    supabaseAdmin: supabaseAdmin2,
+    getClientIp: getClientIp3,
+    hashBucket: hashBucket2,
+    enforceRateLimit: enforceRateLimit2,
+    sendRateLimitResponse: sendRateLimitResponse2,
+    verifyAuthenticatedCaller: verifyAuthenticatedCaller2,
+    dispatchServerPush: dispatchServerPush2
+  } = deps;
+  app.get("/api/auth/email-status", async (req, res) => {
+    const auth = await verifyAuthenticatedCaller2(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.status(503).json({ error: "Account settings are not ready yet." });
+      return;
+    }
+    const { data, error } = await supabaseAdmin2.rpc("get_user_email_status", {
+      p_user_id: auth.userId
+    });
+    if (error) {
+      if (isMissingMigrationError(error)) {
+        const legacy = await supabaseAdmin2.rpc("get_recovery_status", { p_user_id: auth.userId });
+        const legacyRow = Array.isArray(legacy.data) ? legacy.data[0] || null : null;
+        res.json({
+          email: legacyRow?.backup_email || "",
+          verified: false,
+          hasRecoveryCode: Boolean(legacyRow?.has_recovery_code),
+          backupEmail: legacyRow?.backup_email || "",
+          emailProviderConfigured: isEmailProviderConfigured(),
+          migrationRequired: true
+        });
+        return;
+      }
+      res.status(500).json({ error: "Could not load your email settings right now." });
+      return;
+    }
+    const row = Array.isArray(data) ? data[0] || null : null;
+    res.json({
+      email: String(row?.email || ""),
+      verified: Boolean(row?.email_verified_at),
+      verifiedAt: row?.email_verified_at ? String(row.email_verified_at) : null,
+      hasRecoveryCode: Boolean(row?.has_recovery_code),
+      backupEmail: String(row?.backup_email || ""),
+      emailProviderConfigured: isEmailProviderConfigured()
+    });
+  });
+  app.post("/api/auth/verify-email", async (req, res) => {
+    const rate = await enforceRateLimit2(hashBucket2("verify-email", getClientIp3(req)), 15, 300);
+    if (!rate.ok) {
+      sendRateLimitResponse2(res, rate);
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.status(503).json({ error: "Verification is temporarily unavailable." });
+      return;
+    }
+    const body = req.body;
+    const token = typeof body?.token === "string" ? body.token.trim() : "";
+    if (token.length < 16 || token.length > 128) {
+      res.status(400).json({ error: "This verification link is invalid or expired." });
+      return;
+    }
+    const { data, error } = await supabaseAdmin2.rpc("verify_email_by_token_hash", {
+      p_token_hash: hashOneTimeToken("verify", token)
+    });
+    if (error) {
+      res.status(isMissingMigrationError(error) ? 503 : 500).json({
+        error: "Could not verify your email right now. Please try again."
+      });
+      return;
+    }
+    const verifiedRow = Array.isArray(data) ? data[0] || null : null;
+    if (!verifiedRow) {
+      res.status(400).json({ error: "This verification link is invalid or has expired. Request a new link from Settings." });
+      return;
+    }
+    res.json({
+      ok: true,
+      username: String(verifiedRow.username || ""),
+      email: String(verifiedRow.email || "")
+    });
+  });
+  app.post("/api/auth/resend-verification", async (req, res) => {
+    const auth = await verifyAuthenticatedCaller2(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.status(503).json({ error: "Verification is temporarily unavailable." });
+      return;
+    }
+    const rate = await enforceRateLimit2(hashBucket2("resend-verify", auth.userId), 3, 600);
+    if (!rate.ok) {
+      sendRateLimitResponse2(res, rate);
+      return;
+    }
+    const { data: statusRows, error: statusErr } = await supabaseAdmin2.rpc("get_user_email_status", {
+      p_user_id: auth.userId
+    });
+    if (statusErr) {
+      res.status(isMissingMigrationError(statusErr) ? 503 : 500).json({
+        error: "Email verification is still being set up. Please try again soon."
+      });
+      return;
+    }
+    const row = Array.isArray(statusRows) ? statusRows[0] || null : null;
+    const email = String(row?.email || "").trim();
+    if (!email) {
+      res.status(400).json({ error: "Add your email address first before verifying." });
+      return;
+    }
+    if (row?.email_verified_at) {
+      res.json({ ok: true, alreadyVerified: true, emailStatus: "sent" });
+      return;
+    }
+    const { data: profile } = await supabaseAdmin2.from("profiles").select("username").eq("id", auth.userId).maybeSingle();
+    const token = generateOneTimeToken();
+    const expiresAt = new Date(Date.now() + VERIFICATION_TTL_MS).toISOString();
+    const { error: setErr } = await supabaseAdmin2.rpc("set_user_email_and_verification", {
+      p_user_id: auth.userId,
+      p_email: email,
+      p_token_hash: hashOneTimeToken("verify", token),
+      p_expires_at: expiresAt,
+      p_reset_verified: false
+    });
+    if (setErr) {
+      res.status(500).json({ error: "Could not create a verification link right now." });
+      return;
+    }
+    const verifyUrl = `${resolveAppBaseUrl(req)}/verify-email?token=${encodeURIComponent(token)}`;
+    const delivery = await sendVerificationEmail({
+      to: email,
+      username: String(profile?.username || "friend"),
+      verifyUrl
+    });
+    res.json({
+      ok: true,
+      emailStatus: delivery.status,
+      message: delivery.status === "sent" ? "Verification link sent! Check your inbox and spam folder." : delivery.status === "not_configured" ? "Your email is saved, but live email sending is not configured on this server yet." : "We saved your email, but could not send the verification email just now. Try again shortly."
+    });
+  });
+  app.post("/api/auth/update-email", async (req, res) => {
+    const auth = await verifyAuthenticatedCaller2(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.status(503).json({ error: "Account settings are temporarily unavailable." });
+      return;
+    }
+    const rate = await enforceRateLimit2(hashBucket2("update-email", auth.userId), 5, 600);
+    if (!rate.ok) {
+      sendRateLimitResponse2(res, rate);
+      return;
+    }
+    const body = req.body;
+    const check = validateEmailAddress(typeof body?.email === "string" ? body.email : "");
+    if (!check.ok) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+    const { data: existingRows, error: lookupErr } = await supabaseAdmin2.rpc(
+      "get_auth_mapping_by_email",
+      { p_email: check.email }
+    );
+    if (lookupErr) {
+      if (isMissingMigrationError(lookupErr)) {
+        res.status(503).json({ error: "Email updates require the latest database migration." });
+        return;
+      }
+      res.status(500).json({ error: "Could not check email availability right now." });
+      return;
+    }
+    const owner = Array.isArray(existingRows) ? existingRows[0] || null : null;
+    if (owner && String(owner.user_id) !== auth.userId) {
+      res.status(409).json({ error: "That email is already linked to another Whisper account." });
+      return;
+    }
+    const token = generateOneTimeToken();
+    const expiresAt = new Date(Date.now() + VERIFICATION_TTL_MS).toISOString();
+    const { error: updateErr } = await supabaseAdmin2.rpc("set_user_email_and_verification", {
+      p_user_id: auth.userId,
+      p_email: check.email,
+      p_token_hash: hashOneTimeToken("verify", token),
+      p_expires_at: expiresAt,
+      p_reset_verified: true
+    });
+    if (updateErr) {
+      res.status(updateErr.code === "23505" ? 409 : 500).json({
+        error: updateErr.code === "23505" ? "That email is already linked to another Whisper account." : "Could not update your email right now."
+      });
+      return;
+    }
+    await ensureEmailPreferencesRow(supabaseAdmin2, auth.userId, false);
+    const { data: profile } = await supabaseAdmin2.from("profiles").select("username").eq("id", auth.userId).maybeSingle();
+    const verifyUrl = `${resolveAppBaseUrl(req)}/verify-email?token=${encodeURIComponent(token)}`;
+    const delivery = await sendVerificationEmail({
+      to: check.email,
+      username: String(profile?.username || "friend"),
+      verifyUrl
+    });
+    if (dispatchServerPush2) {
+      void dispatchServerPush2(auth.userId, "account").catch(() => {
+      });
+    }
+    res.json({
+      ok: true,
+      email: check.email,
+      verified: false,
+      emailStatus: delivery.status,
+      message: delivery.status === "sent" ? "Email updated! We sent a verification link to confirm it." : delivery.status === "not_configured" ? "Email saved. Live verification email sending is not configured on this server yet." : "Email saved, though we could not send the verification link right now. You can resend it from Settings."
+    });
+  });
+  app.post("/api/auth/forgot-password", async (req, res) => {
+    const rate = await enforceRateLimit2(hashBucket2("forgot-pw", getClientIp3(req)), 6, 300);
+    if (!rate.ok) {
+      sendRateLimitResponse2(res, rate);
+      return;
+    }
+    const genericOk = {
+      ok: true,
+      message: "If an account with a verified email matches that info, we sent a password reset link. Check your inbox and spam folder.",
+      emailProviderConfigured: isEmailProviderConfigured()
+    };
+    if (!supabaseAdmin2) {
+      res.status(503).json({ error: "Password reset is not available right now." });
+      return;
+    }
+    const body = req.body;
+    const rawIdentifier = typeof body?.identifier === "string" ? body.identifier.trim() : "";
+    if (!rawIdentifier || rawIdentifier.length < 3 || rawIdentifier.length > 254) {
+      res.status(400).json({ error: "Enter your email address or username." });
+      return;
+    }
+    let mapping = null;
+    if (looksLikeEmail(rawIdentifier)) {
+      const emailCheck = validateEmailAddress(rawIdentifier);
+      if (!emailCheck.ok) {
+        res.status(400).json({ error: "Enter a valid email address or username." });
+        return;
+      }
+      const { data, error } = await supabaseAdmin2.rpc("get_auth_mapping_by_email", {
+        p_email: emailCheck.email
+      });
+      if (error) {
+        res.json(genericOk);
+        return;
+      }
+      mapping = Array.isArray(data) ? data[0] || null : null;
+    } else {
+      const normalized = normalizeHandle(rawIdentifier);
+      const { data: userLookup, error: userErr } = await supabaseAdmin2.rpc(
+        "get_auth_mapping_by_username",
+        { p_username: normalized }
+      );
+      if (userErr || !Array.isArray(userLookup) || !userLookup[0]?.user_id) {
+        res.json(genericOk);
+        return;
+      }
+      const userId = String(userLookup[0].user_id);
+      const { data: statusRows } = await supabaseAdmin2.rpc("get_user_email_status", {
+        p_user_id: userId
+      });
+      const st = Array.isArray(statusRows) ? statusRows[0] || null : null;
+      if (st?.email) {
+        mapping = {
+          user_id: userId,
+          username: String(userLookup[0].username || normalized),
+          email: String(st.email),
+          email_verified_at: st.email_verified_at ? String(st.email_verified_at) : null
+        };
+      }
+    }
+    if (!mapping?.user_id || !mapping.email || !mapping.email_verified_at) {
+      res.json(genericOk);
+      return;
+    }
+    const token = generateOneTimeToken();
+    const expiresAt = new Date(Date.now() + RESET_TTL_MS).toISOString();
+    const { error: setErr } = await supabaseAdmin2.rpc("set_password_reset_token", {
+      p_user_id: mapping.user_id,
+      p_token_hash: hashOneTimeToken("reset", token),
+      p_expires_at: expiresAt
+    });
+    if (!setErr) {
+      const resetUrl = `${resolveAppBaseUrl(req)}/reset-password?token=${encodeURIComponent(token)}`;
+      await sendPasswordResetEmail({
+        to: mapping.email,
+        username: mapping.username || "friend",
+        resetUrl
+      });
+    }
+    res.json(genericOk);
+  });
+  app.post("/api/auth/reset-password", async (req, res) => {
+    const rate = await enforceRateLimit2(hashBucket2("reset-pw", getClientIp3(req)), 8, 300);
+    if (!rate.ok) {
+      sendRateLimitResponse2(res, rate);
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.status(503).json({ error: "Password reset is temporarily unavailable." });
+      return;
+    }
+    const body = req.body;
+    const token = typeof body?.token === "string" ? body.token.trim() : "";
+    const newPassword = typeof body?.newPassword === "string" ? body.newPassword : "";
+    const confirmPassword = typeof body?.confirmPassword === "string" ? body.confirmPassword : void 0;
+    if (token.length < 16 || token.length > 128) {
+      res.status(400).json({ error: "This password reset link is invalid or expired." });
+      return;
+    }
+    const pwCheck = validatePasswordPair(newPassword, confirmPassword);
+    if (!pwCheck.ok) {
+      res.status(400).json({ error: pwCheck.error });
+      return;
+    }
+    const { data, error } = await supabaseAdmin2.rpc("consume_password_reset_token", {
+      p_token_hash: hashOneTimeToken("reset", token)
+    });
+    if (error) {
+      res.status(isMissingMigrationError(error) ? 503 : 500).json({
+        error: "Could not reset password right now. Please try again."
+      });
+      return;
+    }
+    const row = Array.isArray(data) ? data[0] || null : null;
+    if (!row?.user_id) {
+      res.status(400).json({ error: "This reset link is invalid or has expired. Request a new one." });
+      return;
+    }
+    const { error: pwErr } = await supabaseAdmin2.auth.admin.updateUserById(String(row.user_id), {
+      password: newPassword
+    });
+    if (pwErr) {
+      res.status(500).json({ error: "Could not save your new password. Please try again." });
+      return;
+    }
+    if (dispatchServerPush2) {
+      void dispatchServerPush2(String(row.user_id), "account").catch(() => {
+      });
+    }
+    res.json({ ok: true, username: String(row.username || "") });
+  });
+  app.get("/api/account/email-preferences", async (req, res) => {
+    const auth = await verifyAuthenticatedCaller2(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.status(503).json({ error: "Email preferences are not ready yet." });
+      return;
+    }
+    await ensureEmailPreferencesRow(supabaseAdmin2, auth.userId, false);
+    const { data, error } = await supabaseAdmin2.from("email_preferences").select("account_alerts, game_invites, product_updates, release_announcements, marketing_opt_in_at").eq("user_id", auth.userId).maybeSingle();
+    if (error) {
+      res.json({ ...DEFAULT_EMAIL_PREFERENCES, migrationRequired: isMissingMigrationError(error) });
+      return;
+    }
+    res.json({
+      accountAlerts: data ? data.account_alerts !== false : true,
+      gameInvites: data ? data.game_invites !== false : true,
+      productUpdates: Boolean(data?.product_updates),
+      releaseAnnouncements: Boolean(data?.release_announcements),
+      marketingOptInAt: data?.marketing_opt_in_at ? String(data.marketing_opt_in_at) : null
+    });
+  });
+  app.patch("/api/account/email-preferences", async (req, res) => {
+    const auth = await verifyAuthenticatedCaller2(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.status(503).json({ error: "Email preferences are not ready yet." });
+      return;
+    }
+    const body = req.body || {};
+    await ensureEmailPreferencesRow(supabaseAdmin2, auth.userId, false);
+    const patch = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
+    if (typeof body.accountAlerts === "boolean") patch.account_alerts = body.accountAlerts;
+    if (typeof body.gameInvites === "boolean") patch.game_invites = body.gameInvites;
+    if (typeof body.productUpdates === "boolean") patch.product_updates = body.productUpdates;
+    if (typeof body.releaseAnnouncements === "boolean") {
+      patch.release_announcements = body.releaseAnnouncements;
+    }
+    if (body.productUpdates === true || body.releaseAnnouncements === true) {
+      patch.marketing_opt_in_at = (/* @__PURE__ */ new Date()).toISOString();
+    } else if (body.productUpdates === false && body.releaseAnnouncements === false) {
+      patch.marketing_opt_in_at = null;
+    }
+    const { data, error } = await supabaseAdmin2.from("email_preferences").update(patch).eq("user_id", auth.userId).select("account_alerts, game_invites, product_updates, release_announcements, marketing_opt_in_at").single();
+    if (error) {
+      res.status(isMissingMigrationError(error) ? 503 : 500).json({
+        error: "Could not save email preferences right now."
+      });
+      return;
+    }
+    res.json({
+      accountAlerts: data.account_alerts !== false,
+      gameInvites: data.game_invites !== false,
+      productUpdates: Boolean(data.product_updates),
+      releaseAnnouncements: Boolean(data.release_announcements),
+      marketingOptInAt: data.marketing_opt_in_at ? String(data.marketing_opt_in_at) : null
+    });
+  });
+  app.post("/api/email/unsubscribe", async (req, res) => {
+    const rate = await enforceRateLimit2(hashBucket2("email-unsub", getClientIp3(req)), 15, 300);
+    if (!rate.ok) {
+      sendRateLimitResponse2(res, rate);
+      return;
+    }
+    if (!supabaseAdmin2) {
+      res.status(503).json({ error: "Unsubscribe is temporarily unavailable." });
+      return;
+    }
+    const body = req.body;
+    const token = typeof body?.token === "string" ? body.token.trim() : "";
+    if (token.length < 16 || token.length > 128) {
+      res.status(400).json({ error: "This unsubscribe link is invalid." });
+      return;
+    }
+    const { data, error } = await supabaseAdmin2.from("email_preferences").update({
+      product_updates: false,
+      release_announcements: false,
+      game_invites: false,
+      marketing_opt_in_at: null,
+      updated_at: (/* @__PURE__ */ new Date()).toISOString()
+    }).eq("unsubscribe_token", token).select("user_id").maybeSingle();
+    if (error || !data) {
+      res.status(400).json({ error: "This unsubscribe link is invalid or already expired." });
+      return;
+    }
+    res.json({ ok: true });
+  });
+}
+
 // server.ts
 dotenv.config();
 var __filename = fileURLToPath(import.meta.url);
@@ -3574,16 +5680,16 @@ var __dirname = path.dirname(__filename);
 var MIN_PASSWORD_LENGTH = 6;
 var MAX_PASSWORD_LENGTH = 128;
 var MAX_RAW_CONTENT_LENGTH = 2e3;
-var UUID_RE4 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+var UUID_RE5 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 var ALLOWED_CATEGORIES = /* @__PURE__ */ new Set(["question", "compliment", "confession", "general"]);
 var ALLOWED_MESSAGE_STATUSES = /* @__PURE__ */ new Set(["active", "flagged", "removed"]);
 var ALLOWED_REPORT_STATUSES = /* @__PURE__ */ new Set(["open", "reviewed", "resolved", "dismissed"]);
 var ADMIN_MUTATION_ACTIONS = /* @__PURE__ */ new Set(["suspend-user", "update-message-status", "update-report-status"]);
-function cleanEnv(value) {
+function cleanEnv3(value) {
   return (value || "").trim().replace(/^["']|["']$/g, "").trim();
 }
 function normalizeSupabaseUrl(raw) {
-  const trimmed = cleanEnv(raw).replace(/\/+$/, "");
+  const trimmed = cleanEnv3(raw).replace(/\/+$/, "");
   const dashboardMatch = trimmed.match(
     /^https?:\/\/(?:app\.)?supabase\.(?:com|io)\/(?:dashboard\/)?project\/([a-z0-9]+)/i
   );
@@ -3596,17 +5702,17 @@ function isPlaceholder(value) {
   return /^(YOUR_|MY_|<)/i.test(value) || value.includes("YOUR_SUPABASE") || value.includes("MY_SUPABASE");
 }
 function isUuid2(value) {
-  return UUID_RE4.test(value.trim());
+  return UUID_RE5.test(value.trim());
 }
 var PORT = Number(process.env.PORT || 3e3);
 var SUPABASE_URL = normalizeSupabaseUrl(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "");
-var SUPABASE_ANON_KEY = cleanEnv(process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || "");
-var SUPABASE_SERVICE_ROLE_KEY = cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY || "");
+var SUPABASE_ANON_KEY = cleanEnv3(process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || "");
+var SUPABASE_SERVICE_ROLE_KEY = cleanEnv3(process.env.SUPABASE_SERVICE_ROLE_KEY || "");
 var INTERNAL_AUTH_DOMAIN = "accounts.hushdrop.internal";
-var SALT = process.env.MODERATION_SALT || crypto4.randomBytes(16).toString("hex");
-var VAPID_PUBLIC_KEY = cleanEnv(process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY || "");
-var VAPID_PRIVATE_KEY = cleanEnv(process.env.VAPID_PRIVATE_KEY || "");
-var VAPID_SUBJECT = cleanEnv(process.env.VAPID_SUBJECT || "mailto:support@hushdrop.app");
+var SALT = process.env.MODERATION_SALT || crypto6.randomBytes(16).toString("hex");
+var VAPID_PUBLIC_KEY = cleanEnv3(process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY || "");
+var VAPID_PRIVATE_KEY = cleanEnv3(process.env.VAPID_PRIVATE_KEY || "");
+var VAPID_SUBJECT = cleanEnv3(process.env.VAPID_SUBJECT || "mailto:support@hushdrop.app");
 var hasVapidKeys = Boolean(
   VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY && !isPlaceholder(VAPID_PUBLIC_KEY) && !isPlaceholder(VAPID_PRIVATE_KEY)
 );
@@ -3672,12 +5778,13 @@ var supabasePublic = hasSupabaseAdmin ? createClient(SUPABASE_URL, SUPABASE_ANON
   auth: { autoRefreshToken: false, persistSession: false }
 }) : null;
 var rateBuckets = /* @__PURE__ */ new Map();
-function getClientIp(req) {
+var recentPushCache = /* @__PURE__ */ new Map();
+function getClientIp2(req) {
   const forwarded = req.headers["x-forwarded-for"];
   return Array.isArray(forwarded) ? forwarded[0] : typeof forwarded === "string" ? forwarded.split(",")[0].trim() : req.socket.remoteAddress || "unknown";
 }
 function hashBucket(scope, key) {
-  return crypto4.createHash("sha256").update(`${SALT}:${scope}:${key.toLowerCase()}`).digest("hex");
+  return crypto6.createHash("sha256").update(`${SALT}:${scope}:${key.toLowerCase()}`).digest("hex");
 }
 function checkMemoryRateLimit(key, windowMs, maxRequests) {
   const now = Date.now();
@@ -3737,12 +5844,12 @@ function sendRateLimitResponse(res, limited) {
   res.status(limited.status).json({ error: limited.error });
 }
 function sha256Recovery(code) {
-  return crypto4.createHash("sha256").update(`hushdrop-recovery:${normalizeRecoveryCode(code)}`).digest("hex");
+  return crypto6.createHash("sha256").update(`hushdrop-recovery:${normalizeRecoveryCode(code)}`).digest("hex");
 }
 function timingSafeEqualHex(a, b) {
   if (!a || !b || a.length !== b.length) return false;
   try {
-    return crypto4.timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
+    return crypto6.timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
   } catch {
     return false;
   }
@@ -3814,7 +5921,7 @@ async function dispatchServerPush(userId, event, targetId) {
     if (event === "account" && prefs.notify_account === false) {
       return { sent: 0, removed: 0, skipped: "disabled_by_user" };
     }
-    if ((event === "quiz_attempt" || event === "hot_seat_answer" || event === "challenge_response") && prefs.notify_game_activity === false) {
+    if ((event === "quiz_attempt" || event === "hot_seat_answer" || event === "challenge_response" || event === "circle_invite" || event === "circle_invite_accepted" || event === "circle_turn" || event === "circle_update") && prefs.notify_game_activity === false) {
       return { sent: 0, removed: 0, skipped: "disabled_by_user" };
     }
     if (event === "daily_drop" && prefs.notify_daily_drop === false) {
@@ -3824,15 +5931,26 @@ async function dispatchServerPush(userId, event, targetId) {
       return { sent: 0, removed: 0, skipped: "disabled_by_user" };
     }
   }
+  const builtPayload = buildPushPayload(event, targetId);
+  if (event !== "test" && shouldSuppressDuplicatePush(recentPushCache, `${userId}:${event}:${builtPayload.tag}`, Date.now(), 1e4)) {
+    return { sent: 0, removed: 0, skipped: "duplicate_suppressed" };
+  }
   const { data: subs, error: subsErr } = await supabaseAdmin.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", userId).limit(20);
   if (subsErr || !subs || subs.length === 0) {
     return { sent: 0, removed: 0, skipped: "no_subscriptions" };
   }
-  const payload = JSON.stringify(buildPushPayload(event, targetId));
+  const seenEndpoints = /* @__PURE__ */ new Set();
+  const uniqueSubs = subs.filter((row) => {
+    const ep = String(row.endpoint || "");
+    if (!ep || seenEndpoints.has(ep)) return false;
+    seenEndpoints.add(ep);
+    return true;
+  });
+  const payload = JSON.stringify(builtPayload);
   let sent = 0;
   const expiredIds = [];
   await Promise.all(
-    subs.map(async (row) => {
+    uniqueSubs.map(async (row) => {
       try {
         await webpush.sendNotification(
           {
@@ -3840,7 +5958,10 @@ async function dispatchServerPush(userId, event, targetId) {
             keys: { p256dh: String(row.p256dh), auth: String(row.auth) }
           },
           payload,
-          { TTL: 86400, urgency: event === "new_message" ? "high" : "normal" }
+          {
+            TTL: 86400,
+            urgency: event === "new_message" || event === "circle_invite" || event === "circle_turn" || event === "account" ? "high" : "normal"
+          }
         );
         sent += 1;
       } catch (err) {
@@ -3893,7 +6014,7 @@ async function bootstrap() {
     res.json({ ok: true, supabaseConfigured: hasSupabaseAdmin });
   });
   const handleCheckUsername = async (req, res) => {
-    const rate = await enforceRateLimit(hashBucket("check", getClientIp(req)), 30, 60);
+    const rate = await enforceRateLimit(hashBucket("check", getClientIp2(req)), 30, 60);
     if (!rate.ok) {
       sendRateLimitResponse(res, rate);
       return;
@@ -3950,7 +6071,7 @@ async function bootstrap() {
   app.get("/api/auth/check-username", handleCheckUsername);
   app.post("/api/auth/check-username", handleCheckUsername);
   app.post("/api/auth/signup", async (req, res) => {
-    const rate = await enforceRateLimit(hashBucket("signup", getClientIp(req)), 8, 300);
+    const rate = await enforceRateLimit(hashBucket("signup", getClientIp2(req)), 8, 300);
     if (!rate.ok) {
       sendRateLimitResponse(res, rate);
       return;
@@ -3963,18 +6084,33 @@ async function bootstrap() {
     }
     const body = req.body;
     const rawUsername = typeof body?.username === "string" ? body.username : "";
+    const rawEmail = typeof body?.email === "string" ? body.email : "";
     const password = typeof body?.password === "string" ? body.password : "";
+    const confirmPassword = typeof body?.confirmPassword === "string" ? body.confirmPassword : void 0;
+    const marketingOptIn = body?.marketingOptIn === true;
     const check = validateUsername(rawUsername);
     if (!check.valid) {
       res.status(400).json({ error: check.error || "Choose a valid username." });
       return;
     }
-    if (password.length < MIN_PASSWORD_LENGTH) {
-      res.status(400).json({ error: "Choose a password with at least 6 characters." });
+    const emailCheck = validateEmailAddress(rawEmail);
+    if (!emailCheck.ok) {
+      res.status(400).json({ error: emailCheck.error });
       return;
     }
-    if (password.length > MAX_PASSWORD_LENGTH) {
-      res.status(400).json({ error: "Password must be 128 characters or fewer." });
+    const pwCheck = validatePasswordPair(password, confirmPassword);
+    if (!pwCheck.ok) {
+      res.status(400).json({ error: pwCheck.error });
+      return;
+    }
+    const { data: emailOwner, error: emailLookupErr } = await supabaseAdmin.rpc(
+      "get_auth_mapping_by_email",
+      { p_email: emailCheck.email }
+    );
+    if (!emailLookupErr && Array.isArray(emailOwner) && emailOwner.length > 0) {
+      res.status(409).json({
+        error: "An account already uses that email. Try signing in or resetting your password."
+      });
       return;
     }
     const { data: existing, error: existingErr } = await supabaseAdmin.from("profiles").select("id").eq("username", check.normalized).maybeSingle();
@@ -3988,7 +6124,7 @@ async function bootstrap() {
       res.status(409).json({ error: "That username is already taken. Try one of the suggestions below." });
       return;
     }
-    const internalEmail = `u.${crypto4.randomUUID()}@${INTERNAL_AUTH_DOMAIN}`;
+    const internalEmail = `u.${crypto6.randomUUID()}@${INTERNAL_AUTH_DOMAIN}`;
     const recoveryCode = generateRecoveryCode();
     const recoveryCodeHash = sha256Recovery(recoveryCode);
     const displayName = rawUsername.trim().replace(/^@+/, "").slice(0, 50) || check.normalized;
@@ -4052,10 +6188,37 @@ async function bootstrap() {
         signInResult.error?.message || ""
       );
     }
+    const verifyToken = generateOneTimeToken();
+    const verifyExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1e3).toISOString();
+    let emailStatus = "not_configured";
+    const { error: emailSaveErr } = await supabaseAdmin.rpc("set_user_email_and_verification", {
+      p_user_id: created.user.id,
+      p_email: emailCheck.email,
+      p_token_hash: hashOneTimeToken("verify", verifyToken),
+      p_expires_at: verifyExpiresAt,
+      p_reset_verified: true
+    });
+    if (!emailSaveErr) {
+      await ensureEmailPreferencesRow(supabaseAdmin, created.user.id, marketingOptIn);
+      const verifyUrl = `${resolveAppBaseUrl(req)}/verify-email?token=${encodeURIComponent(verifyToken)}`;
+      const delivery = await sendVerificationEmail({
+        to: emailCheck.email,
+        username: check.normalized,
+        verifyUrl
+      });
+      emailStatus = delivery.status;
+    } else if (isMissingRpcError(emailSaveErr)) {
+      await supabaseAdmin.rpc("update_backup_email", {
+        p_user_id: created.user.id,
+        p_backup_email: emailCheck.email
+      });
+    }
     const activeSession = signInResult.data?.session || null;
     res.json({
       username: check.normalized,
-      recoveryCode,
+      email: emailCheck.email,
+      emailVerified: false,
+      emailStatus,
       sessionReady: Boolean(activeSession),
       session: activeSession ? {
         access_token: activeSession.access_token,
@@ -4064,7 +6227,7 @@ async function bootstrap() {
     });
   });
   app.post("/api/auth/login", async (req, res) => {
-    const ip = getClientIp(req);
+    const ip = getClientIp2(req);
     const ipRate = await enforceRateLimit(hashBucket("login", ip), 12, 60);
     if (!ipRate.ok) {
       sendRateLimitResponse(res, ipRate);
@@ -4077,22 +6240,24 @@ async function bootstrap() {
       return;
     }
     const body = req.body;
-    const rawUsername = typeof body?.username === "string" ? body.username : "";
+    const rawIdentifier = typeof body?.identifier === "string" ? body.identifier.trim() : typeof body?.username === "string" ? body.username.trim() : "";
     const password = typeof body?.password === "string" ? body.password : "";
-    const normalized = normalizeHandle(rawUsername);
-    if (!/^[a-z0-9_]{3,24}$/.test(normalized) || !password || password.length > MAX_PASSWORD_LENGTH) {
-      res.status(401).json({ error: "Username or password is incorrect." });
+    if (!rawIdentifier || !password || password.length > MAX_PASSWORD_LENGTH) {
+      res.status(401).json({ error: "Username/email or password is incorrect." });
       return;
     }
-    const acctRate = await enforceRateLimit(hashBucket("login-acct", `${ip}:${normalized}`), 8, 300);
+    const isEmailLogin = looksLikeEmail(rawIdentifier);
+    const lookupKey = isEmailLogin ? rawIdentifier.toLowerCase() : normalizeHandle(rawIdentifier);
+    if (!isEmailLogin && !/^[a-z0-9_]{3,24}$/.test(lookupKey)) {
+      res.status(401).json({ error: "Username/email or password is incorrect." });
+      return;
+    }
+    const acctRate = await enforceRateLimit(hashBucket("login-acct", `${ip}:${lookupKey}`), 8, 300);
     if (!acctRate.ok) {
       sendRateLimitResponse(res, acctRate);
       return;
     }
-    const { data: mappingRows, error: mapErr } = await supabaseAdmin.rpc(
-      "get_auth_mapping_by_username",
-      { p_username: normalized }
-    );
+    const { data: mappingRows, error: mapErr } = isEmailLogin ? await supabaseAdmin.rpc("get_auth_mapping_by_email", { p_email: lookupKey }) : await supabaseAdmin.rpc("get_auth_mapping_by_username", { p_username: lookupKey });
     if (mapErr) {
       console.error("[auth/login] mapping RPC failed:", mapErr.code || "unknown", mapErr.message || "");
       res.status(isMissingRpcError(mapErr) ? 503 : 502).json({
@@ -4102,7 +6267,7 @@ async function bootstrap() {
     }
     const mapping = Array.isArray(mappingRows) ? mappingRows[0] || null : null;
     if (!mapping) {
-      res.status(401).json({ error: "Username or password is incorrect." });
+      res.status(401).json({ error: "Username/email or password is incorrect." });
       return;
     }
     const { data: signInData, error: signInErr } = await supabasePublic.auth.signInWithPassword({
@@ -4110,7 +6275,7 @@ async function bootstrap() {
       password
     });
     if (signInErr || !signInData.session) {
-      res.status(401).json({ error: "Username or password is incorrect." });
+      res.status(401).json({ error: "Username/email or password is incorrect." });
       return;
     }
     res.json({
@@ -4122,7 +6287,7 @@ async function bootstrap() {
     });
   });
   app.post("/api/auth/recovery", async (req, res) => {
-    const ip = getClientIp(req);
+    const ip = getClientIp2(req);
     const rate = await enforceRateLimit(hashBucket("recovery", ip), 6, 300);
     if (!rate.ok) {
       sendRateLimitResponse(res, rate);
@@ -4276,7 +6441,7 @@ async function bootstrap() {
       res.status(400).json({ allowed: false, code: "invalid_recipient", reason: "Invalid recipient handle." });
       return;
     }
-    const rate = await enforceRateLimit(hashBucket("msg", `${getClientIp(req)}:${recipientUsername}`), 6, 60);
+    const rate = await enforceRateLimit(hashBucket("msg", `${getClientIp2(req)}:${recipientUsername}`), 6, 60);
     if (!rate.ok) {
       if (rate.retryAfterSec) res.setHeader("Retry-After", String(rate.retryAfterSec));
       res.status(rate.status).json({
@@ -4318,7 +6483,7 @@ async function bootstrap() {
       res.status(400).json({ error: "Invalid recipient handle." });
       return;
     }
-    const ip = getClientIp(req);
+    const ip = getClientIp2(req);
     const visitorRate = await enforceRateLimit(hashBucket("send", `${ip}:${handleCheck.normalized}`), 6, 60);
     if (!visitorRate.ok) {
       sendRateLimitResponse(res, visitorRate);
@@ -4368,7 +6533,7 @@ async function bootstrap() {
       res.status(500).json({ error: "Could not deliver message right now." });
       return;
     }
-    void dispatchServerPush(recipient.id, "new_message").catch(() => {
+    void dispatchServerPush(recipient.id, "new_message", String(inserted.id)).catch(() => {
     });
     res.status(201).json({ ok: true, id: inserted.id });
   });
@@ -4586,30 +6751,52 @@ async function bootstrap() {
       return;
     }
     if (action === "get-preferences") {
-      const { data } = await supabaseAdmin.from("notification_preferences").select("push_enabled, notify_new_message, notify_reaction, notify_response, notify_account").eq("user_id", auth.userId).maybeSingle();
+      const { data, error } = await supabaseAdmin.from("notification_preferences").select("push_enabled, notify_new_message, notify_reaction, notify_response, notify_account, notify_game_activity").eq("user_id", auth.userId).maybeSingle();
+      if (error && /notify_game_activity/i.test(String(error.message || ""))) {
+        const fallback = await supabaseAdmin.from("notification_preferences").select("push_enabled, notify_new_message, notify_reaction, notify_response, notify_account").eq("user_id", auth.userId).maybeSingle();
+        res.json({
+          preferences: fallback.data ? { ...fallback.data, notify_game_activity: true } : {
+            push_enabled: true,
+            notify_new_message: true,
+            notify_reaction: true,
+            notify_response: true,
+            notify_account: true,
+            notify_game_activity: true
+          }
+        });
+        return;
+      }
       res.json({
         preferences: data || {
           push_enabled: true,
           notify_new_message: true,
           notify_reaction: true,
           notify_response: true,
-          notify_account: true
+          notify_account: true,
+          notify_game_activity: true
         }
       });
       return;
     }
     if (action === "update-preferences") {
-      const { data, error } = await supabaseAdmin.from("notification_preferences").upsert(
-        {
-          user_id: auth.userId,
-          push_enabled: typeof body?.pushEnabled === "boolean" ? body.pushEnabled : true,
-          notify_new_message: typeof body?.notifyNewMessage === "boolean" ? body.notifyNewMessage : true,
-          notify_reaction: typeof body?.notifyReaction === "boolean" ? body.notifyReaction : true,
-          notify_response: typeof body?.notifyResponse === "boolean" ? body.notifyResponse : true,
-          notify_account: typeof body?.notifyAccount === "boolean" ? body.notifyAccount : true
-        },
-        { onConflict: "user_id" }
-      ).select("push_enabled, notify_new_message, notify_reaction, notify_response, notify_account").single();
+      const coreRow = {
+        user_id: auth.userId,
+        push_enabled: typeof body?.pushEnabled === "boolean" ? body.pushEnabled : true,
+        notify_new_message: typeof body?.notifyNewMessage === "boolean" ? body.notifyNewMessage : true,
+        notify_reaction: typeof body?.notifyReaction === "boolean" ? body.notifyReaction : true,
+        notify_response: typeof body?.notifyResponse === "boolean" ? body.notifyResponse : true,
+        notify_account: typeof body?.notifyAccount === "boolean" ? body.notifyAccount : true
+      };
+      const extendedRow = {
+        ...coreRow,
+        notify_game_activity: typeof body?.notifyGameActivity === "boolean" ? body.notifyGameActivity : true
+      };
+      let { data, error } = await supabaseAdmin.from("notification_preferences").upsert(extendedRow, { onConflict: "user_id" }).select("push_enabled, notify_new_message, notify_reaction, notify_response, notify_account, notify_game_activity").single();
+      if (error && /notify_game_activity/i.test(String(error.message || ""))) {
+        const retry = await supabaseAdmin.from("notification_preferences").upsert(coreRow, { onConflict: "user_id" }).select("push_enabled, notify_new_message, notify_reaction, notify_response, notify_account").single();
+        data = retry.data ? { ...retry.data, notify_game_activity: true } : null;
+        error = retry.error;
+      }
       if (error || !data) {
         if (error) console.error("[push/update-preferences]", error.code, error.message);
         res.status(500).json({ error: formatSupabaseError(error, "Could not save notification preferences.") });
@@ -4651,7 +6838,7 @@ async function bootstrap() {
   });
   registerSocialRoutes(app, {
     supabaseAdmin,
-    getClientIp,
+    getClientIp: getClientIp2,
     hashBucket,
     enforceRateLimit,
     sendRateLimitResponse,
@@ -4661,7 +6848,7 @@ async function bootstrap() {
   });
   registerCirclesRoutes(app, {
     supabaseAdmin,
-    getClientIp,
+    getClientIp: getClientIp2,
     hashBucket,
     enforceRateLimit,
     sendRateLimitResponse,
@@ -4669,24 +6856,64 @@ async function bootstrap() {
     verifyAdminCaller,
     dispatchServerPush
   });
+  registerFeedbackRoutes(app, {
+    supabaseAdmin,
+    hashBucket,
+    enforceRateLimit,
+    sendRateLimitResponse,
+    verifyAuthenticatedCaller,
+    verifyAdminCaller,
+    writeAdminAuditLog
+  });
+  registerAuthEmailRoutes(app, {
+    supabaseAdmin,
+    getClientIp: getClientIp2,
+    hashBucket,
+    enforceRateLimit,
+    sendRateLimitResponse,
+    verifyAuthenticatedCaller,
+    dispatchServerPush
+  });
   if (process.env.NODE_ENV === "production") {
     const distPath = path.resolve(__dirname, "dist");
-    app.use(express.static(distPath));
-    app.get("*", (_req, res) => {
+    const STATIC_EXT_RE = /\.(?:js|mjs|css|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|webmanifest|json)$/i;
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (base === "sw.js") {
+            res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+            res.setHeader("Service-Worker-Allowed", "/");
+            res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
+          } else if (base === "manifest.webmanifest") {
+            res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+            res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
+          } else if (base === "offline.html" || base === "index.html") {
+            res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
+          }
+        }
+      })
+    );
+    app.get("*", (req, res) => {
+      if (STATIC_EXT_RE.test(req.path)) {
+        res.status(404).end();
+        return;
+      }
+      res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
       res.sendFile(path.join(distPath, "index.html"));
     });
   } else {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: "spa"
     });
     app.use(vite.middlewares);
   }
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Hushdrop server running at http://localhost:${PORT}`);
+    console.log(`Whisper server running at http://localhost:${PORT}`);
   });
 }
 bootstrap().catch((err) => {
-  console.error("Failed to start Hushdrop server:", err);
+  console.error("Failed to start Whisper server:", err);
   process.exit(1);
 });

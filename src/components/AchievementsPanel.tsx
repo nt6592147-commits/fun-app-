@@ -1,10 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Award, Flame, Lock } from 'lucide-react';
+import type { MonthlyGameId } from '../config/monthlyGames';
+import { useFeatureFlags } from '../contexts/FeatureFlagsContext';
 import { fetchUserProgress } from '../services/gamesService';
 import type { UserAchievement, UserStreak } from '../types/games';
 import { ACHIEVEMENT_CATALOG } from '../utils/games';
 
+const ACHIEVEMENT_GAME_GATE: Record<string, MonthlyGameId | undefined> = {
+  hot_seat_regular: 'hot_seat',
+  quiz_master: 'quiz',
+  daily_player: 'daily_drop',
+  mystery_hunter: 'guess_who',
+};
+
 export function AchievementsPanel() {
+  const { isEnabled } = useFeatureFlags();
   const [streak, setStreak] = useState<UserStreak | null>(null);
   const [unlocked, setUnlocked] = useState<UserAchievement[]>([]);
   const [loading, setLoading] = useState(true);
@@ -39,7 +49,7 @@ export function AchievementsPanel() {
             <span>Streaks &amp; Achievements</span>
           </h2>
           <p className="mt-1 text-sm text-[#5C5570] dark:text-[#A69EC0]">
-            Earned through meaningful play and Daily Drops.
+            Earned through Truth or Dare and messages.
           </p>
         </div>
 
@@ -64,7 +74,10 @@ export function AchievementsPanel() {
         <div className="h-24 rounded-2xl bg-[#F5F2FB] dark:bg-[#1D182C] animate-pulse" />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {ACHIEVEMENT_CATALOG.map((def) => {
+          {ACHIEVEMENT_CATALOG.filter((def) => {
+            const gate = ACHIEVEMENT_GAME_GATE[def.badgeKey];
+            return !gate || isEnabled(gate);
+          }).map((def) => {
             const isUnlocked = unlockedKeys.has(def.badgeKey);
             const currentVal = streak ? streak[def.metric] || 0 : 0;
             const pct = Math.min(100, Math.round((currentVal / def.goal) * 100));

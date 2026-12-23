@@ -50,10 +50,10 @@ export function SafetyPage() {
         </div>
         <div className="p-6 sm:p-8">
           <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-balance">
-            Privacy and safety at Hushdrop
+            Privacy and safety at Whisper
           </h1>
           <p className="mt-3 text-sm sm:text-base text-[#5C5570] dark:text-[#A69EC0] leading-relaxed">
-            Honest conversations only work when people feel safe opening their inbox. Here is how Hushdrop protects both recipients and visitors without misleading claims.
+            Honest conversations only work when people feel safe opening their inbox. Here is how Whisper protects both recipients and visitors without misleading claims.
           </p>
         </div>
       </div>
